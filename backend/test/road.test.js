@@ -84,3 +84,52 @@ test("A stalled SDK request is aborted and the board still returns", { timeout: 
     assert.equal(s.tripKm, +roadKm(s.bundle, s.need).toFixed(1));
     assert.equal(s.etaMin, etaMin(s.bundle, s.need));
 });
+
+test("Previously routed pairs retain road values after falling outside the shortlist", async t => {
+    const send = mockRoutes(t, async () => response);
+    const needs = [makeNeed(20)];
+    const far = makeBundle(20.5);
+    await buildSuggestions(needs, [far]);
+    const rows = await buildSuggestions(needs, [far, ...[20.01, 20.02, 20.03].map(makeBundle)]);
+    assert.equal(rows.find(row => row.bundle === far).tripKm, 2.5);
+    assert.equal(send.mock.callCount(), 4);
+});
+
+test("A co-located pair does not spend one of the three routing slots", async t => {
+    const send = mockRoutes(t, async () => response);
+    const rows = await buildSuggestions([makeNeed(21)], [21, 21.01, 21.02, 21.03].map(makeBundle));
+    assert.equal(rows[0].tripKm, 0);
+    assert.equal(send.mock.callCount(), 3);
+});
+
+test("Concurrent board refreshes share calls and retry only the failed route", async t => {
+    const send = mockRoutes(t, async command => {
+        if (command.input.Origin[1] === 24.01) throw new Error("Throttled");
+        return response;
+    });
+    const get = () => buildSuggestions([makeNeed(24)], [24.01, 24.02, 24.03, 24.04].map(makeBundle));
+    const boards = await Promise.all(Array.from({ length: 20 }, get));
+    assert.equal(send.mock.callCount(), 3);
+    for (const rows of boards) {
+        assert.equal(rows.length, 4);
+        assert.equal(rows.filter(row => row.tripKm === 2.5).length, 2);
+        const failed = rows.find(row => row.bundle.lat === 24.01);
+        assert.equal(failed.tripKm, +roadKm(failed.bundle, failed.need).toFixed(1));
+    }
+    await get();
+    assert.equal(send.mock.callCount(), 4);
+    assert.equal(send.mock.calls[3].arguments[0].input.Origin[1], 24.01);
+});
+
+test("Cache eviction bounds memory and moving points bypass the fixed cache", async t => {
+    const send = mockRoutes(t, async () => response);
+    const a = makeBundle(35);
+    const b = makeNeed(36);
+    await roadRoute(a, b, fixed);
+    await roadRoute(a, b);
+    await roadRoute(a, b);
+    assert.equal(send.mock.callCount(), 3);
+    for (let i = 1; i <= 256; i++) await roadRoute(makeBundle(35 + i / 1000), b, fixed);
+    await roadRoute(a, b, fixed);
+    assert.equal(send.mock.callCount(), 260);
+});

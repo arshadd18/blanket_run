@@ -8,7 +8,7 @@ const haversineKm = (a, b) => {
     const dLat = toRad(b.lat - a.lat);
     const dLng = toRad(b.lng - a.lng);
     const h = Math.sin(dLat / 2) ** 2 + Math.cos(toRad(a.lat)) * Math.cos(toRad(b.lat)) * Math.sin(dLng / 2) ** 2;
-    return 2 * EARTH_RADIUS_KM * Math.asin(Math.sqrt(h));
+    return 2 * EARTH_RADIUS_KM * Math.asin(Math.sqrt(Math.min(1, h)));
 };
 
 // Straight line x 1.4 is a fair guess for city roads
@@ -26,6 +26,7 @@ const hasPoint = (point) => !!point && Number.isFinite(point.lat) && Number.isFi
 // Warm Lambda instances share fixed routes. Direction matters on one-way streets.
 const routeKey = (a, b) => [a.lng, a.lat, b.lng, b.lat].join(",");
 const cache = new Map();
+const cachedRoute = (key) => cache.get(key);
 const pending = new Map();
 const CACHE_LIMIT = 256;
 const TIMEOUT_MS = 1000;
@@ -56,7 +57,7 @@ async function lookup(a, b) {
         ]);
         const { Distance, Duration } = result?.Routes?.[0]?.Summary ?? {};
         if (![Distance, Duration].every(n => Number.isFinite(n) && n > 0)) return null;
-        return { km: Distance / 1000, minutes: Math.round(Duration / 60) };
+        return Object.freeze({ km: Distance / 1000, minutes: Math.round(Duration / 60) });
     } catch {
         return null;
     } finally {
@@ -84,4 +85,4 @@ async function roadRoute(a, b, { cacheable = false } = {}) {
     return (await pending.get(key)) ?? estimate();
 }
 
-export { haversineKm, roadKm, etaMin, hasPoint, roadRoute, routeKey };
+export { haversineKm, roadKm, etaMin, hasPoint, roadRoute, routeKey, cachedRoute };

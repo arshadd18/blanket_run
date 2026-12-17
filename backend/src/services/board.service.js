@@ -1,5 +1,5 @@
 import { URGENCY_RANK, ROLES, NEED_STATUS } from "../constants.js";
-import { roadKm, etaMin, hasPoint, haversineKm, roadRoute, routeKey } from "../utils/geo.js";
+import { roadKm, etaMin, hasPoint, haversineKm, roadRoute, routeKey, cachedRoute } from "../utils/geo.js";
 import { Bundle } from "../models/bundle.model.js";
 import { Need } from "../models/need.model.js";
 
@@ -24,16 +24,20 @@ const buildSuggestions = async (needs, bundles, volunteerAt) => {
         for (const bundle of bundlesByItem.get(need.itemKey) || []) {
             const key = routeKey(bundle, need);
             if (!pairs.has(key)) {
-                pairs.set(key, { bundle, need, straightKm: haversineKm(bundle, need) });
+                pairs.set(key, { bundle, need, straightKm: haversineKm(bundle, need), route: cachedRoute(key) });
             }
             matches.push({ bundle, need, pair: pairs.get(key) });
         }
     }
 
-    // Shortlist across the whole board, not per need. Keep other matches as estimates.
-    const nearest = [...pairs.values()].sort((a, b) => a.straightKm - b.straightKm).slice(0, ROUTE_LIMIT);
+    // Cap the shortlist before checking the cache so polling never expands it.
+    // Retain cached values for pairs that have moved outside the shortlist.
+    const nearest = [...pairs.values()]
+        .filter(pair => pair.straightKm > 0)
+        .sort((a, b) => a.straightKm - b.straightKm)
+        .slice(0, ROUTE_LIMIT);
     await Promise.all(nearest.map(async pair => {
-        pair.route = await roadRoute(pair.bundle, pair.need, { cacheable: true });
+        pair.route ??= await roadRoute(pair.bundle, pair.need, { cacheable: true });
     }));
     const suggestions = matches.map(({ bundle, need, pair }) => {
         // The moving pickup leg stays local. ETA includes both legs via the donor.
