@@ -1,5 +1,5 @@
 import { Router } from "express";
-import { getMyNeeds, postNeed, updateNeed, cancelNeed } from "../controllers/need.controller.js";
+import { getMyNeeds, postNeed, updateNeed, cancelNeed, getNeedClaims } from "../controllers/need.controller.js";
 import { allowRoles } from "../middlewares/auth.middleware.js";
 import { validate } from "../middlewares/validate.middleware.js";
 import { schemas } from "../validators/index.js";
@@ -12,5 +12,6 @@ router.route("/mine").get(getMyNeeds);
 router.route("/").post(validate(schemas.createNeed), postNeed);
 router.route("/:needId").patch(validate(schemas.updateNeed), updateNeed);
 router.route("/:needId").delete(cancelNeed);
+router.route("/:needId/claims").get(getNeedClaims);
 
 export default router;

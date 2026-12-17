@@ -1,0 +1,97 @@
+import { test, before, after } from "node:test";
+import assert from "node:assert/strict";
+import { once } from "node:events";
+import { CreateTableCommand, DeleteTableCommand } from "@aws-sdk/client-dynamodb";
+
+// Never take the endpoint or table names from the developer's AWS environment.
+Object.assign(process.env, {
+    IS_LOCAL: "true", DDB_ENDPOINT: "http://127.0.0.1:18072",
+    TABLE_PREFIX: "brtest-" + crypto.randomUUID(), MAIL_TRANSPORT: "log",
+    WS_ENDPOINT: "", USER_POOL_ID: "", USER_POOL_CLIENT_ID: "",
+});
+const { app } = await import("../src/app.js");
+const { ddb } = await import("../src/utils/ddb.js");
+const { allModels, User, Claim, Notification } = await import("../src/models/index.js");
+const tables = [];
+let server;
+const p = "p:provider", v = "v:volunteer", s = "s:shelter";
+const point = { lat: 12.97, lng: 77.59 };
+before(async () => {
+    for (const model of allModels) {
+        await ddb.send(new CreateTableCommand(model.tableDefinition()));
+        tables.push(model.tableName);
+    }
+    for (const identity of [p, v, s]) {
+        const [userId, role] = identity.split(":");
+        await User.create({ userId, role, name: role, email: userId + "@example.test", ...point });
+    }
+    server = app.listen(0, "127.0.0.1");
+    await once(server, "listening");
+});
+after(async () => {
+    server?.close();
+    for (const TableName of tables) await ddb.send(new DeleteTableCommand({ TableName }));
+    ddb.destroy();
+});
+async function api(role, method, path, body, status = 200) {
+    const res = await fetch("http://127.0.0.1:" + server.address().port + "/api/v1" + path, {
+        method, headers: { "Content-Type": "application/json", "x-dev-user": role },
+        body: JSON.stringify(body),
+    });
+    const json = await res.json();
+    assert.equal(res.status, status, path + " " + JSON.stringify(json));
+    return json.success ? json.data : json;
+}
+
+test("Donation, matching, ledger, notifications and trip privacy", async () => {
+    assert.equal((await api(v, "GET", "/me")).userId, "v");
+    assert.equal((await api(v, "PATCH", "/me", { name: "Sam" })).name, "Sam");
+    await api(v, "POST", "/me/location", point);
+    const stock = { itemType: "jacket", category: "adult", qty: 20 };
+    const { bundleId, available } = await api(p, "POST", "/bundles", stock, 201);
+    assert.equal(available, 20);
+    assert.equal((await api(p, "GET", "/bundles/mine"))[0].bundleId, bundleId);
+    const history = "/bundles/" + bundleId + "/history";
+    assert.equal((await api(p, "GET", history)).movements[0].qty, 20);
+    await api("other:provider", "GET", history, undefined, 404);
+    const { needId, handoffCode } = await api(s, "POST", "/needs", { ...stock, urgency: "HIGH" }, 201);
+    assert.match(handoffCode, /^\d{4}$/);
+    assert.equal((await api(s, "GET", "/needs/mine"))[0].handoffCode, handoffCode);
+    const board = await api(v, "GET", "/board?lat=12.97&lng=77.59");
+    assert.equal(board.suggestions[0].maxQty, 20);
+    assert.equal(JSON.stringify(board).includes("handoffCode"), false);
+    const balance = await api(p, "GET", "/integrity");
+    assert.equal(balance.ok, true);
+    assert.equal(balance.totals.available, 20);
+    const bell = "/notifications?unread=1";
+    const [{ notifId }] = await api(v, "GET", bell);
+    assert.equal((await api(s, "POST", "/notifications/read", { ids: [notifId] })).marked, 0);
+    assert.equal((await api(v, "POST", "/notifications/read", { ids: [notifId] })).marked, 1);
+    assert.deepEqual(await api(v, "GET", bell), []);
+
+    // A fixture isolates tracking from the team's unfinished pickup transaction.
+    const { claimId } = await Claim.create({ bundleId, needId, volunteerId: "v",
+        shelterId: "s", providerId: "p", qty: 10, status: "PICKED_UP" });
+    assert.equal((await api(v, "GET", "/claims/mine"))[0].claimId, claimId);
+    const trip = "/claims/" + claimId + "/track";
+    for (const actor of [p, s, v]) assert.equal((await api(actor, "GET", trip)).live, true);
+    await api("other:shelter", "GET", trip, undefined, 403);
+});
+
+test("Missing profiles return 404 for both edits and location", async () => {
+    await api("missing:volunteer", "PATCH", "/me", { name: "Sam" }, 404);
+    await api("missing:volunteer", "POST", "/me/location", point, 404);
+});
+
+test("Mark all reaches beyond 50, is repeatable and leaves other inboxes alone", async () => {
+    const note = { type: "NEW_PICKUP", title: "Pickup", message: "Ready" };
+    for (let i = 0; i < 51; i++) await Notification.create({ userId: "p", ...note });
+    await Notification.create({ userId: "s", ...note });
+    const path = "/notifications/read";
+    const bell = "/notifications?unread=true";
+    assert.equal((await api(p, "GET", bell)).length, 50);
+    assert.equal((await api(p, "POST", path, { all: true })).marked, 51);
+    assert.equal((await api(p, "POST", path, { all: true })).marked, 0);
+    assert.equal((await api(s, "GET", bell)).length, 1);
+    await api(p, "GET", "/notifications?unread=yes", undefined, 400);
+});

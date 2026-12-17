@@ -51,6 +51,11 @@ const stockMovementSchema = new Schema(
             required: true,
             enum: Object.values(MOVE_REASONS),
         },
+
+        note: {
+            type: String,
+            trim: true,
+        },
     },
     {
         timestamps: { updatedAt: false },

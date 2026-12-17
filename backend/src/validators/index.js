@@ -8,19 +8,27 @@ const itemType = z.enum(ITEM_TYPES);
 const category = z.enum(CATEGORIES);
 const urgency = z.enum(Object.values(URGENCY));
 
+const notificationIds = z.array(z.string().trim().min(1)).min(1);
+
+const id = z.string().trim().min(1);
+const coordinate = (range) => z.string().trim().min(1).pipe(z.coerce.number().pipe(range));
+
 const schemas = {
     updateMe: z
-        .object({ name: z.string().min(1).max(80), phone: z.string().max(20), lat, lng, homeLat: lat, homeLng: lng })
+        .object({ name: z.string().trim().min(1).max(80), phone: z.string().max(20), lat, lng, homeLat: lat, homeLng: lng })
         .partial()
-        .strict(),
+        .strict()
+        .refine((body) => Object.keys(body).length > 0, "Nothing to update"),
 
     location: z.object({ lat, lng }).strict(),
 
-    boardQuery: z.object({ lat: z.coerce.number().optional(), lng: z.coerce.number().optional() }),
+    boardQuery: z
+        .object({ lat: coordinate(lat).optional(), lng: coordinate(lng).optional() })
+        .refine(({ lat, lng }) => (lat === undefined) === (lng === undefined), "Send both lat and lng"),
 
     createBundle: z.object({ itemType, category, qty }).strict(),
 
-    adjustBundle: z.object({ qty, reason: z.string().min(3).max(200) }).strict(),
+    adjustBundle: z.object({ qty, reason: z.string().trim().min(3).max(200) }).strict(),
 
     createNeed: z.object({ itemType, category, qty, urgency }).strict(),
 
@@ -30,19 +38,24 @@ const schemas = {
         .strict()
         .refine((body) => Object.keys(body).length > 0, "Nothing to update"),
 
-    createClaim: z.object({ bundleId: z.string().min(1), needId: z.string().min(1), qty }).strict(),
+    createClaim: z.object({ bundleId: id, needId: id, qty }).strict(),
 
     pickup: z.object({ counted: z.number().int().min(0) }).strict(),
 
     deliver: z.object({ code: z.string().regex(/^\d{4}$/, "Code is 4 digits") }).strict(),
 
-    resolve: z
-        .object({ choice: z.enum(["reroute", "return"]), targetNeedId: z.string().optional() })
-        .strict()
-        .refine((body) => body.choice !== "reroute" || !!body.targetNeedId, "targetNeedId is required to reroute"),
+    resolve: z.discriminatedUnion("choice", [
+        z.object({ choice: z.literal("reroute"), targetNeedId: id }).strict(),
+        z.object({ choice: z.literal("return") }).strict(),
+    ]),
+
+    notificationQuery: z.object({
+        unread: z.enum(["1", "0", "true", "false"]).optional().transform(value => value === "1" || value === "true"),
+    }),
 
     markRead: z.union([
-        z.object({ sks: z.array(z.string()).min(1) }).strict(),
+        z.object({ ids: notificationIds }).strict(),
+        z.object({ sks: notificationIds }).strict(),
         z.object({ all: z.literal(true) }).strict(),
     ]),
 };
