@@ -7,8 +7,21 @@ import { Need } from "../models/need.model.js";
 import { StockMovement } from "../models/stockMovement.model.js";
 import { notifyNewStock, notifyNewNeed } from "./notify.service.js";
 
+import { ddb, TransactWriteCommand, cancellationCodes, isTxCancelled } from "../utils/ddb.js";
+import { apiError } from "../utils/apiError.js";
+import { scheduleClaimExpiry } from "../utils/scheduler.js";
+import { LIMITS, MOVE_REASONS, NEED_STATUS } from "../constants.js";
+import { User } from "../models/user.model.js";
+import { Bundle } from "../models/bundle.model.js";
+import { Need } from "../models/need.model.js";
+import { Claim } from "../models/claim.model.js";
+import { StockMovement } from "../models/stockMovement.model.js";
+import { notifyNewStock, notifyNewNeed, notifyClaimMade } from "./notify.service.js";
+
 // Every change to stock or need quantities lives here, each one a single TransactWriteItems
 // that also writes a StockMovement row. Rules: design doc sections 7, 8 and 11.
+
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 const getPin = async (userId) => {
     const user = await User.findById(userId);
@@ -65,18 +78,122 @@ const createNeed = async (shelterId, { itemType, category, qty, urgency }) => {
     return need;
 };
 
-// TODO (GK, Day 1). One transaction, items in this order (the index tells you which condition failed):
-// 0 Bundles:  available -= q, reserved += q        IF available >= :q AND itemKey = :k
-// 1 Needs:    qtyCommitted += q, qtyOpen -= q        IF #status = OPEN AND qtyOpen >= :q
-// 2 Users:    activeClaims += 1                      IF activeClaims < :max
-// 3 Claims:   await new Claim({...}).toTxPut()
-// 4 StockMovements: available -> reserved
-// On TransactionCanceledException, cancellationCodes(err):
-//   [0] 409 STOCK_SHORT { availableNow }   [1] 409 NEED_FULL { roomNow }   [2] 409 CLAIM_LIMIT
-//   TransactionConflict: retry once after 50-150 ms
-// After commit: scheduleClaimExpiry, save scheduleName on the claim, notifyClaimMade.
 const claim = async (volunteerId, bundleId, needId, qty) => {
-    throw new apiError(501, "Not implemented yet: claim", "NOT_IMPLEMENTED");
+    const [bundle, need] = await Promise.all([Bundle.findById(bundleId), Need.findById(needId)]);
+    if (!bundle) throw new apiError(404, "Bundle not found", "NOT_FOUND");
+    if (!need) throw new apiError(404, "Need not found", "NOT_FOUND");
+    if (bundle.itemKey !== need.itemKey) {
+        throw new apiError(400, "Bundle and need are different items", "ITEM_MISMATCH");
+    }
+
+    const claimDoc = new Claim({
+        bundleId,
+        needId,
+        volunteerId,
+        providerId: bundle.providerId,
+        shelterId: need.shelterId,
+        qty,
+        claimExpiresAt: Date.now() + LIMITS.CLAIM_WINDOW_MS,
+    });
+
+    const movement = new StockMovement({
+        bundleId,
+        from: "available",
+        to: "reserved",
+        qty,
+        claimId: claimDoc.claimId,
+        needId,
+        actorId: volunteerId,
+        reason: MOVE_REASONS.CLAIM,
+    });
+
+    // If this claim takes the last of the need, also mark it COVERED (pre("save") does not run in a transaction)
+    const fillsNeed = qty === need.qtyOpen;
+
+    const items = [
+        // 0: bundle, available -> reserved
+        {
+            Update: {
+                TableName: Bundle.tableName,
+                Key: { bundleId },
+                UpdateExpression: "SET #a = #a - :q, #r = #r + :q",
+                ConditionExpression: "#a >= :q AND itemKey = :k",
+                ExpressionAttributeNames: { "#a": "available", "#r": "reserved" },
+                ExpressionAttributeValues: { ":q": qty, ":k": need.itemKey },
+            },
+        },
+        // 1: need, take room
+        {
+            Update: {
+                TableName: Need.tableName,
+                Key: { needId },
+                UpdateExpression:
+                    "SET qtyCommitted = qtyCommitted + :q, qtyOpen = qtyOpen - :q" + (fillsNeed ? ", #s = :covered" : ""),
+                ConditionExpression: `#s = :open AND qtyOpen ${fillsNeed ? "=" : ">="} :q`,
+                ExpressionAttributeNames: { "#s": "status" },
+                ExpressionAttributeValues: {
+                    ":q": qty,
+                    ":open": NEED_STATUS.OPEN,
+                    ...(fillsNeed && { ":covered": NEED_STATUS.COVERED }),
+                },
+            },
+        },
+        // 2: volunteer, claim limit
+        {
+            Update: {
+                TableName: User.tableName,
+                Key: { userId: volunteerId },
+                UpdateExpression: "ADD activeClaims :one",
+                ConditionExpression:
+                    "attribute_exists(userId) AND (attribute_not_exists(activeClaims) OR activeClaims < :max)",
+                ExpressionAttributeValues: { ":one": 1, ":max": LIMITS.MAX_ACTIVE_CLAIMS },
+            },
+        },
+        // 3: the claim, 4: the ledger row
+        await claimDoc.toTxPut(),
+        await movement.toTxPut(),
+    ];
+
+    for (let attempt = 0; ; attempt++) {
+        try {
+            await ddb.send(new TransactWriteCommand({ TransactItems: items }));
+            break;
+        } catch (error) {
+            if (!isTxCancelled(error)) throw error;
+            const codes = cancellationCodes(error);
+
+            if (codes.includes("TransactionConflict") && attempt === 0) {
+                await sleep(50 + Math.random() * 100);
+                continue;
+            }
+            if (codes[0] === "ConditionalCheckFailed") {
+                const fresh = await Bundle.findById(bundleId);
+                const availableNow = fresh?.available ?? 0;
+                throw new apiError(409, `Only ${availableNow} left`, "STOCK_SHORT", [{ availableNow }]);
+            }
+            if (codes[1] === "ConditionalCheckFailed") {
+                const fresh = await Need.findById(needId);
+                const roomNow = fresh?.status === NEED_STATUS.OPEN ? fresh.qtyOpen : 0;
+                throw new apiError(409, `Shelter only needs ${roomNow} more`, "NEED_FULL", [{ roomNow }]);
+            }
+            if (codes[2] === "ConditionalCheckFailed") {
+                throw new apiError(409, "You have too many active claims", "CLAIM_LIMIT");
+            }
+            throw error;
+        }
+    }
+
+    // After commit: timer, then notifications. Neither may fail the claim.
+    try {
+        const scheduleName = await scheduleClaimExpiry(claimDoc.claimId, claimDoc.claimExpiresAt);
+        claimDoc.scheduleName = scheduleName;
+        await Claim.findByIdAndUpdate(claimDoc.claimId, { scheduleName });
+    } catch (error) {
+        console.error("Could not schedule claim expiry:", error);
+    }
+
+    await notifyClaimMade(claimDoc);
+    return claimDoc;
 };
 
 // TODO: CLAIMED -> CANCELLED. reserved -> available, need gets the room back, activeClaims -= 1
