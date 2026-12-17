@@ -1,3 +1,4 @@
+import { ddb, TransactWriteCommand, isTxCancelled, cancellationCodes } from "../utils/ddb.js";
 import { LIMITS, NOTIFICATION_TYPES } from "../constants.js";
 import { User } from "../models/user.model.js";
 import { Bundle } from "../models/bundle.model.js";
@@ -10,10 +11,9 @@ import { findNearby } from "./location.service.js";
 // Runs after a transaction commits and never throws: a failed ping must not fail a claim.
 // One notification = bell row (always) + WebSocket push (if online) + email (key events only).
 
-const sendNotification = async (userId, { type, title, message, email = false, ...refs }) => {
+const deliverNotification = async (notification, email) => {
+    const { userId, title, message } = notification;
     try {
-        const notification = await Notification.create({ userId, type, title, message, ...refs });
-
         await pushToUser(userId, { type: "notification", notification });
 
         if (email) {
@@ -26,31 +26,73 @@ const sendNotification = async (userId, { type, title, message, email = false, .
     }
 };
 
+const sendNotification = async (userId, { email = false, ...fields }) => {
+    try {
+        const notification = await Notification.create({ userId, ...fields });
+        return deliverNotification(notification, email);
+    } catch (error) {
+        console.error("Failed to create notification:", error);
+    }
+};
+
 // TODO (Day 3): push { type: "board.changed", ...refs } to every open connection
 const notifyBoardChanged = async (refs = {}) => refs;
 
-// TODO: skip volunteers already in need.notifiedVolunteerIds, then add the pinged ids to the need
-const pingNearbyVolunteers = async (bundle, notification) => {
+// Persist the bell row and deduplication marker together, even when two bundles arrive concurrently.
+const savePickup = async (needId, userId, fields) => {
+    const row = new Notification({ ...fields, needId, userId });
+    const put = await row.toTxPut();
+    const update = {
+        Update: {
+            TableName: Need.tableName,
+            Key: { needId },
+            UpdateExpression: "SET notifiedVolunteerIds = list_append(if_not_exists(notifiedVolunteerIds, :empty), :ids)",
+            ConditionExpression: "attribute_exists(needId) AND NOT contains(notifiedVolunteerIds, :id)",
+            ExpressionAttributeValues: { ":empty": [], ":ids": [userId], ":id": userId },
+        },
+    };
+    try {
+        await ddb.send(new TransactWriteCommand({ TransactItems: [update, put] }));
+        return row;
+    } catch (error) {
+        if (isTxCancelled(error) && cancellationCodes(error)[0] === "ConditionalCheckFailed") return null;
+        throw error;
+    }
+};
+
+const pingNearbyVolunteers = async (bundle, { email = false, ...fields }, need) => {
     let volunteers = await findNearby(bundle, LIMITS.NEARBY_KM);
     if (volunteers.length < LIMITS.NEARBY_MIN_VOLUNTEERS) {
         volunteers = await findNearby(bundle, LIMITS.NEARBY_FALLBACK_KM);
     }
-    volunteers = volunteers.filter((volunteer) => volunteer.activeClaims < LIMITS.MAX_ACTIVE_CLAIMS);
-
-    await Promise.all(volunteers.map((volunteer) => sendNotification(volunteer.userId, notification)));
-    return volunteers.map((volunteer) => volunteer.userId);
+    const seen = new Set(need.notifiedVolunteerIds);
+    const pinged = [];
+    // Serialize updates to the same need to avoid transaction conflicts between volunteers.
+    for (const { userId, activeClaims } of volunteers) {
+        if (activeClaims >= LIMITS.MAX_ACTIVE_CLAIMS || seen.has(userId)) continue;
+        try {
+            const row = await savePickup(need.needId, userId, fields);
+            if (!row) continue;
+            seen.add(userId);
+            pinged.push(userId);
+            await deliverNotification(row, email);
+        } catch (error) {
+            console.error("Failed to save pickup notification:", error);
+        }
+    }
+    return pinged;
 };
 
 const notifyNewStock = async (bundle) => {
     try {
         const needs = await Need.findOpenByItem(bundle.itemKey);
-        if (needs.length) {
+        for (const need of needs) {
             await pingNearbyVolunteers(bundle, {
                 type: NOTIFICATION_TYPES.NEW_PICKUP,
                 title: "New pickup near you",
                 message: `${bundle.available} ${bundle.category} ${bundle.itemType}s ready to collect`,
                 bundleId: bundle.bundleId,
-            });
+            }, need);
         }
         await notifyBoardChanged({ bundleId: bundle.bundleId });
     } catch (error) {
@@ -69,7 +111,7 @@ const notifyNewNeed = async (need) => {
                 needId: need.needId,
                 bundleId: bundle.bundleId,
                 email: need.urgency === "URGENT",
-            });
+            }, need);
         }
         await notifyBoardChanged({ needId: need.needId });
     } catch (error) {
@@ -185,6 +227,7 @@ const notifyReturnComing = async (claim) => {
 
 export {
     sendNotification,
+    pingNearbyVolunteers,
     notifyNewStock,
     notifyNewNeed,
     notifyClaimMade,
