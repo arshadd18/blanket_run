@@ -1,0 +1,21 @@
+# Role that EventBridge Scheduler assumes to invoke the expireClaim Lambda.
+# Fixed name + ARN built from the function name, so there is no dependency cycle with the Lambda role.
+Resources:
+  SchedulerRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: ${self:custom.schedulerRoleName}
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal: { Service: scheduler.amazonaws.com }
+            Action: sts:AssumeRole
+      Policies:
+        - PolicyName: invoke-expire-claim
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Effect: Allow
+                Action: lambda:InvokeFunction
+                Resource: ${self:custom.expireFnArn}

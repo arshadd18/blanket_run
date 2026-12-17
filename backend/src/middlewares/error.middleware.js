@@ -1,0 +1,20 @@
+import { apiError } from "../utils/apiError.js";
+
+const notFound = (req, res, next) => {
+    next(new apiError(404, `No route ${req.method} ${req.path}`, "NOT_FOUND"));
+};
+
+// eslint-disable-next-line no-unused-vars
+const errorHandler = (err, req, res, next) => {
+    const statusCode = err.statusCode || 500;
+    if (statusCode >= 500) console.error(`[${req.method} ${req.path}]`, err);
+
+    res.status(statusCode).json({
+        success: false,
+        message: err instanceof apiError ? err.message : "Internal server error",
+        code: err.code || (statusCode >= 500 ? "INTERNAL" : ""),
+        errors: err.errors || [],
+    });
+};
+
+export { notFound, errorHandler };

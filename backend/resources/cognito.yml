@@ -1,0 +1,57 @@
+# Cognito user pool, app client, the three role groups, and the PostConfirmation trigger.
+Resources:
+  UserPool:
+    Type: AWS::Cognito::UserPool
+    Properties:
+      UserPoolName: blanket-run-${sls:stage}
+      UsernameAttributes: [email]
+      AutoVerifiedAttributes: [email]
+      Policies:
+        PasswordPolicy:
+          MinimumLength: 8
+          RequireLowercase: true
+          RequireNumbers: true
+          RequireSymbols: false
+          RequireUppercase: false
+      Schema:
+        - Name: name
+          AttributeDataType: String
+          Mutable: true
+          Required: true
+        - Name: role
+          AttributeDataType: String
+          Mutable: false
+          StringAttributeConstraints:
+            MinLength: "5"
+            MaxLength: "12"
+      LambdaConfig:
+        PostConfirmation: !GetAtt PostConfirmLambdaFunction.Arn
+
+  UserPoolClient:
+    Type: AWS::Cognito::UserPoolClient
+    Properties:
+      ClientName: blanket-run-web-${sls:stage}
+      UserPoolId: !Ref UserPool
+      GenerateSecret: false
+      ExplicitAuthFlows: [ALLOW_USER_SRP_AUTH, ALLOW_REFRESH_TOKEN_AUTH]
+      ReadAttributes: [email, email_verified, name, phone_number, custom:role]
+      WriteAttributes: [email, name, phone_number, custom:role]
+      PreventUserExistenceErrors: ENABLED
+
+  ProviderGroup:
+    Type: AWS::Cognito::UserPoolGroup
+    Properties: { GroupName: provider, UserPoolId: !Ref UserPool }
+  ShelterGroup:
+    Type: AWS::Cognito::UserPoolGroup
+    Properties: { GroupName: shelter, UserPoolId: !Ref UserPool }
+  VolunteerGroup:
+    Type: AWS::Cognito::UserPoolGroup
+    Properties: { GroupName: volunteer, UserPoolId: !Ref UserPool }
+
+  PostConfirmInvokePermission:
+    Type: AWS::Lambda::Permission
+    Properties:
+      Action: lambda:InvokeFunction
+      FunctionName: !GetAtt PostConfirmLambdaFunction.Arn
+      Principal: cognito-idp.amazonaws.com
+      SourceArn: !GetAtt UserPool.Arn

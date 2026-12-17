@@ -1,0 +1,52 @@
+// Same idea as BookHub's SocketContext, but with the browser's native WebSocket
+// (API Gateway WebSocket API; Socket.IO cannot run on Lambda).
+// Server messages: {type:"board.changed"} {type:"notification"} {type:"claim.updated"} {type:"location"}
+import { createContext, useContext, useEffect, useRef, useState } from "react";
+import { fetchAuthSession } from "aws-amplify/auth";
+import conf from "../conf/conf.js";
+
+const SocketContext = createContext({ online: false, subscribe: () => () => {} });
+
+// eslint-disable-next-line react-refresh/only-export-components
+export const useSocket = () => useContext(SocketContext);
+
+export function SocketProvider({ enabled, children }) {
+  const [online, setOnline] = useState(false);
+  const listeners = useRef(new Set());
+
+  useEffect(() => {
+    if (!enabled || !conf.wsURL) return; // no socket locally: pages fall back to 5 s polling
+    let ws;
+    let retry;
+    let closed = false;
+
+    const connect = async () => {
+      const { tokens } = await fetchAuthSession();
+      ws = new WebSocket(`${conf.wsURL}?token=${tokens?.idToken?.toString()}`);
+      ws.onopen = () => setOnline(true);
+      ws.onmessage = (e) => {
+        const msg = JSON.parse(e.data);
+        listeners.current.forEach((fn) => fn(msg));
+      };
+      ws.onclose = () => {
+        setOnline(false);
+        if (!closed) retry = setTimeout(connect, 3000); // reconnect; pages refetch on reconnect
+      };
+    };
+    connect();
+
+    return () => {
+      closed = true;
+      clearTimeout(retry);
+      ws?.close();
+    };
+  }, [enabled]);
+
+  // subscribe(fn) returns an unsubscribe function
+  const subscribe = (fn) => {
+    listeners.current.add(fn);
+    return () => listeners.current.delete(fn);
+  };
+
+  return <SocketContext.Provider value={{ online, subscribe }}>{children}</SocketContext.Provider>;
+}

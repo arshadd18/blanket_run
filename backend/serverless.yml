@@ -1,0 +1,135 @@
+# OWNER: backend engineer
+# Deploy:  npm run deploy   (regenerates resources/dynamodb.yml first)
+service: blanket-run
+frameworkVersion: "3" # v3 needs no Serverless account key; v4 would need SERVERLESS_ACCESS_KEY
+
+custom:
+  tablePrefix: br-${sls:stage}
+  # Built by name (not !GetAtt) to avoid CloudFormation dependency cycles.
+  expireFnArn: arn:aws:lambda:${aws:region}:${aws:accountId}:function:${self:service}-${sls:stage}-expireClaim
+  schedulerRoleName: br-${sls:stage}-scheduler
+  schedulerRoleArn: arn:aws:iam::${aws:accountId}:role/${self:custom.schedulerRoleName}
+  cognitoEnv:
+    USER_POOL_ID: !Ref UserPool
+    USER_POOL_CLIENT_ID: !Ref UserPoolClient
+  demoMode: ${env:DEMO_MODE, 'true'}
+  mailFrom: ${env:MAIL_FROM, 'Blanket Run <no-reply@example.com>'}
+
+provider:
+  name: aws
+  runtime: nodejs20.x
+  architecture: arm64
+  region: ${opt:region, 'ap-south-1'}
+  stage: ${opt:stage, 'dev'}
+  memorySize: 512
+  timeout: 15
+  logRetentionInDays: 7
+  environment:
+    STAGE: ${sls:stage}
+    TABLE_PREFIX: ${self:custom.tablePrefix}
+    DEMO_MODE: ${self:custom.demoMode}
+    MAIL_TRANSPORT: ses
+    MAIL_FROM: ${self:custom.mailFrom}
+    WS_ENDPOINT: !Join ["", ["https://", !Ref WebsocketsApi, ".execute-api.", "${aws:region}", ".amazonaws.com/", "${sls:stage}"]]
+    NODE_OPTIONS: --enable-source-maps
+  httpApi:
+    cors: true
+    authorizers:
+      cognito:
+        type: jwt
+        identitySource: $request.header.Authorization
+        issuerUrl: !Join ["", ["https://cognito-idp.", "${aws:region}", ".amazonaws.com/", !Ref UserPool]]
+        audience:
+          - !Ref UserPoolClient
+  iam:
+    role:
+      statements:
+        - Effect: Allow
+          Action:
+            - dynamodb:GetItem
+            - dynamodb:PutItem
+            - dynamodb:UpdateItem
+            - dynamodb:DeleteItem
+            - dynamodb:Query
+            - dynamodb:Scan
+            - dynamodb:BatchGetItem
+            - dynamodb:BatchWriteItem
+            - dynamodb:ConditionCheckItem
+          Resource:
+            - arn:aws:dynamodb:${aws:region}:${aws:accountId}:table/${self:custom.tablePrefix}-*
+            - arn:aws:dynamodb:${aws:region}:${aws:accountId}:table/${self:custom.tablePrefix}-*/index/*
+        - Effect: Allow
+          Action: execute-api:ManageConnections
+          Resource: arn:aws:execute-api:${aws:region}:${aws:accountId}:*/${sls:stage}/POST/@connections/*
+        - Effect: Allow
+          Action: [scheduler:CreateSchedule, scheduler:DeleteSchedule]
+          Resource: arn:aws:scheduler:${aws:region}:${aws:accountId}:schedule/default/expire-*
+        - Effect: Allow
+          Action: iam:PassRole
+          Resource: ${self:custom.schedulerRoleArn}
+        - Effect: Allow
+          Action: [ses:SendEmail, ses:SendRawEmail]
+          Resource: "*"
+        - Effect: Allow
+          Action: cognito-idp:AdminAddUserToGroup
+          Resource: arn:aws:cognito-idp:${aws:region}:${aws:accountId}:userpool/*
+
+package:
+  patterns:
+    - "!test/**"
+    - "!scripts/**"
+    - "!.env*"
+
+functions:
+  api:
+    handler: src/handler.handler
+    environment:
+      USER_POOL_ID: ${self:custom.cognitoEnv.USER_POOL_ID}
+      USER_POOL_CLIENT_ID: ${self:custom.cognitoEnv.USER_POOL_CLIENT_ID}
+      EXPIRE_FN_ARN: ${self:custom.expireFnArn}
+      SCHEDULER_ROLE_ARN: ${self:custom.schedulerRoleArn}
+    events:
+      - httpApi:
+          method: GET
+          path: /health
+      - httpApi:
+          method: "*"
+          path: /api/v1/{proxy+}
+          authorizer:
+            name: cognito
+
+  wsConnect:
+    handler: src/functions/wsConnect.handler
+    environment:
+      USER_POOL_ID: ${self:custom.cognitoEnv.USER_POOL_ID}
+      USER_POOL_CLIENT_ID: ${self:custom.cognitoEnv.USER_POOL_CLIENT_ID}
+    events:
+      - websocket:
+          route: $connect
+
+  wsDisconnect:
+    handler: src/functions/wsDisconnect.handler
+    events:
+      - websocket:
+          route: $disconnect
+
+  expireClaim:
+    handler: src/functions/expireClaim.handler
+    # no events: EventBridge Scheduler invokes it directly (see SchedulerRole)
+
+  postConfirm:
+    handler: src/functions/postConfirm.handler
+    # Wired as the Cognito PostConfirmation trigger in resources/cognito.yml.
+    # It must NOT reference the user pool (that would be a dependency cycle); it reads event.userPoolId.
+
+resources:
+  - ${file(resources/dynamodb.yml)}
+  - ${file(resources/cognito.yml)}
+  - ${file(resources/scheduler.yml)}
+  - Outputs:
+      UserPoolId:
+        Value: !Ref UserPool
+      UserPoolClientId:
+        Value: !Ref UserPoolClient
+      WebSocketUrl:
+        Value: !Join ["", ["wss://", !Ref WebsocketsApi, ".execute-api.", "${aws:region}", ".amazonaws.com/", "${sls:stage}"]]

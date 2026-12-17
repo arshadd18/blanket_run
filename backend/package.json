@@ -1,0 +1,41 @@
+{
+  "name": "blanket-run-backend",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Blanket Run API: Express on Lambda + DynamoDB",
+  "scripts": {
+    "dev": "node --watch --env-file=.env src/local.js",
+    "start": "node --env-file=.env src/local.js",
+    "test": "node --test test/*.test.js",
+    "db:up": "docker compose -f ../docker-compose.yml up -d",
+    "db:tables": "node --env-file=.env scripts/createLocalTables.js",
+    "db:seed": "node --env-file=.env scripts/seed.js",
+    "gen:tables": "node scripts/genTables.js",
+    "race": "node --env-file=.env scripts/race.js",
+    "deploy": "npm run gen:tables && serverless deploy --stage dev"
+  },
+  "dependencies": {
+    "@aws-sdk/client-apigatewaymanagementapi": "^3.700.0",
+    "@aws-sdk/client-cognito-identity-provider": "^3.700.0",
+    "@aws-sdk/client-dynamodb": "^3.700.0",
+    "@aws-sdk/client-scheduler": "^3.700.0",
+    "@aws-sdk/client-sesv2": "^3.700.0",
+    "@aws-sdk/lib-dynamodb": "^3.700.0",
+    "aws-jwt-verify": "^4.0.1",
+    "cors": "^2.8.5",
+    "express": "^4.21.1",
+    "helmet": "^8.0.0",
+    "morgan": "^1.10.0",
+    "nodemailer": "^6.9.16",
+    "serverless-http": "^3.2.0",
+    "ulid": "^2.3.0",
+    "zod": "^3.23.8"
+  },
+  "devDependencies": {
+    "serverless": "^3.39.0"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}

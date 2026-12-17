@@ -1,0 +1,37 @@
+# Local development: database + admin UI + API.
+#   docker compose up -d --build
+#   docker compose run --rm api node scripts/createLocalTables.js   (first time, and after a restart)
+# API: http://localhost:4000   DynamoDB: http://localhost:8000   Admin UI: http://localhost:8001
+services:
+  dynamodb:
+    image: amazon/dynamodb-local:latest
+    command: -jar DynamoDBLocal.jar -sharedDb -inMemory
+    ports:
+      - "8000:8000"
+
+  dynamodb-admin:
+    image: aaronshaf/dynamodb-admin:latest
+    environment:
+      DYNAMO_ENDPOINT: http://dynamodb:8000
+      AWS_REGION: ap-south-1
+      AWS_ACCESS_KEY_ID: local
+      AWS_SECRET_ACCESS_KEY: local
+    ports:
+      - "8001:8001"
+    depends_on:
+      - dynamodb
+
+  api:
+    build: ./backend
+    env_file: ./backend/.env
+    environment:
+      DDB_ENDPOINT: http://dynamodb:8000 # inside Docker the database is "dynamodb", not localhost
+      AWS_ACCESS_KEY_ID: local
+      AWS_SECRET_ACCESS_KEY: local
+    command: node --watch src/local.js # restarts on every save
+    volumes:
+      - ./backend/src:/app/src
+    ports:
+      - "4000:4000"
+    depends_on:
+      - dynamodb

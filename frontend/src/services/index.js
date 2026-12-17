@@ -1,0 +1,43 @@
+// One small service per backend resource. Each mirrors docs/api routes 1:1.
+import api from "./api.js";
+
+export const meService = {
+  get: () => api.get("/me"),
+  update: (body) => api.patch("/me", body),
+  sendLocation: (lat, lng) => api.post("/me/location", { lat, lng }),
+};
+
+export const boardService = {
+  get: (at) => api.get("/board", { params: at }),
+  integrity: () => api.get("/integrity"),
+};
+
+export const bundleService = {
+  mine: () => api.get("/bundles/mine"),
+  create: (body) => api.post("/bundles", body),
+  adjust: (id, body) => api.post(`/bundles/${id}/adjust`, body),
+  history: (id) => api.get(`/bundles/${id}/history`),
+};
+
+export const needService = {
+  mine: () => api.get("/needs/mine"),
+  create: (body) => api.post("/needs", body),
+  update: (id, body) => api.patch(`/needs/${id}`, body),
+  cancel: (id) => api.delete(`/needs/${id}`),
+};
+
+export const claimService = {
+  mine: () => api.get("/claims/mine"),
+  create: (body) => api.post("/claims", body),
+  cancel: (id) => api.post(`/claims/${id}/cancel`),
+  pickup: (id, counted) => api.post(`/claims/${id}/pickup`, { counted }),
+  deliver: (id, code) => api.post(`/claims/${id}/deliver`, { code }),
+  resolve: (id, body) => api.post(`/claims/${id}/resolve`, body),
+  confirmReturn: (id) => api.post(`/claims/${id}/confirm-return`),
+  track: (id) => api.get(`/claims/${id}/track`),
+};
+
+export const notificationService = {
+  list: (unread = false) => api.get("/notifications", { params: unread ? { unread: 1 } : {} }),
+  markRead: (sks) => api.post("/notifications/read", sks ? { sks } : { all: true }),
+};
