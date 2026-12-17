@@ -6,6 +6,9 @@ const notFound = (req, res, next) => {
 
 // eslint-disable-next-line no-unused-vars
 const errorHandler = (err, req, res, next) => {
+    if (err.type === "entity.parse.failed") {
+        err = new apiError(400, "Invalid JSON", "BAD_REQUEST");
+    }
     const statusCode = err.statusCode || 500;
     if (statusCode >= 500) console.error(`[${req.method} ${req.path}]`, err);
 
