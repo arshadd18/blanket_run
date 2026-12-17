@@ -136,9 +136,6 @@ const claim = async (volunteerId, bundleId, needId, qty) => {
         reason: MOVE_REASONS.CLAIM,
     });
 
-    // If this claim takes the last of the need, also mark it COVERED (pre("save") does not run in a transaction)
-    const fillsNeed = qty === need.qtyOpen;
-
     const items = [
         // 0: bundle, available -> reserved
         {
@@ -156,15 +153,10 @@ const claim = async (volunteerId, bundleId, needId, qty) => {
             Update: {
                 TableName: Need.tableName,
                 Key: { needId },
-                UpdateExpression:
-                    "SET qtyCommitted = qtyCommitted + :q, qtyOpen = qtyOpen - :q" + (fillsNeed ? ", #s = :covered" : ""),
-                ConditionExpression: `#s = :open AND qtyOpen ${fillsNeed ? "=" : ">="} :q`,
+                UpdateExpression: "SET qtyCommitted = qtyCommitted + :q, qtyOpen = qtyOpen - :q",
+                ConditionExpression: "#s = :open AND qtyOpen >= :q",
                 ExpressionAttributeNames: { "#s": "status" },
-                ExpressionAttributeValues: {
-                    ":q": qty,
-                    ":open": NEED_STATUS.OPEN,
-                    ...(fillsNeed && { ":covered": NEED_STATUS.COVERED }),
-                },
+                ExpressionAttributeValues: { ":q": qty, ":open": NEED_STATUS.OPEN },
             },
         },
         // 2: volunteer, claim limit
@@ -191,9 +183,12 @@ const claim = async (volunteerId, bundleId, needId, qty) => {
             if (!isTxCancelled(error)) throw error;
             const codes = cancellationCodes(error);
 
-            if (codes.includes("TransactionConflict") && attempt === 0) {
-                await sleep(50 + Math.random() * 100);
-                continue;
+            if (codes.includes("TransactionConflict")) {
+                if (attempt === 0) {
+                    await sleep(50 + Math.random() * 100);
+                    continue;
+                }
+                throw new apiError(409, "Too many people claiming right now, try again", "BUSY");
             }
             if (codes[0] === "ConditionalCheckFailed") {
                 const fresh = await Bundle.findById(bundleId);
@@ -212,7 +207,9 @@ const claim = async (volunteerId, bundleId, needId, qty) => {
         }
     }
 
-    // After commit: timer, then notifications. Neither may fail the claim.
+    // After commit: need status, timer, then notifications. None of them may fail the claim.
+    await syncNeed(needId);
+
     try {
         const scheduleName = await scheduleClaimExpiry(claimDoc.claimId, claimDoc.claimExpiresAt);
         claimDoc.scheduleName = scheduleName;
