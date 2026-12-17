@@ -1,14 +1,56 @@
-import { ddb, TransactWriteCommand } from "../utils/ddb.js";
+import { ddb, TransactWriteCommand, UpdateCommand, cancellationCodes, isTxCancelled } from "../utils/ddb.js";
 import { apiError } from "../utils/apiError.js";
-import { MOVE_REASONS } from "../constants.js";
+import { scheduleClaimExpiry, cancelClaimExpiry } from "../utils/scheduler.js";
+import { LIMITS, MOVE_REASONS, NEED_STATUS, CLAIM_STATUS } from "../constants.js";
 import { User } from "../models/user.model.js";
 import { Bundle } from "../models/bundle.model.js";
 import { Need } from "../models/need.model.js";
+import { Claim } from "../models/claim.model.js";
 import { StockMovement } from "../models/stockMovement.model.js";
-import { notifyNewStock, notifyNewNeed } from "./notify.service.js";
+import { notifyNewStock, notifyNewNeed, notifyClaimMade, notifyClaimReleased } from "./notify.service.js";
 
 // Every change to stock or need quantities lives here, each one a single TransactWriteItems
 // that also writes a StockMovement row. Rules: design doc sections 7, 8 and 11.
+
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+// Recompute qtyOpen and status from the numbers. Only writes if nobody changed the need meanwhile.
+const syncNeed = async (needId) => {
+    for (let attempt = 0; attempt < 3; attempt++) {
+        const need = await Need.findById(needId);
+        if (!need) return null;
+
+        const oldStatus = need.status;
+        need.qtyOpen = Math.max(0, need.qtyNeeded - need.qtyCommitted - need.qtyDelivered);
+        const status = need.computeStatus();
+
+        try {
+            await ddb.send(
+                new UpdateCommand({
+                    TableName: Need.tableName,
+                    Key: { needId },
+                    UpdateExpression: "SET qtyOpen = :open, #s = :status, updatedAt = :now",
+                    ConditionExpression: "qtyNeeded = :n AND qtyCommitted = :c AND qtyDelivered = :d AND #s = :old",
+                    ExpressionAttributeNames: { "#s": "status" },
+                    ExpressionAttributeValues: {
+                        ":open": need.qtyOpen,
+                        ":status": status,
+                        ":now": new Date().toISOString(),
+                        ":n": need.qtyNeeded,
+                        ":c": need.qtyCommitted,
+                        ":d": need.qtyDelivered,
+                        ":old": oldStatus,
+                    },
+                })
+            );
+            need.status = status;
+            return need;
+        } catch (error) {
+            if (error?.name !== "ConditionalCheckFailedException") throw error;
+        }
+    }
+    return Need.findById(needId);
+};
 
 const getPin = async (userId) => {
     const user = await User.findById(userId);
@@ -65,23 +107,225 @@ const createNeed = async (shelterId, { itemType, category, qty, urgency }) => {
     return need;
 };
 
-// TODO (GK, Day 1). One transaction, items in this order (the index tells you which condition failed):
-// 0 Bundles:  available -= q, reserved += q        IF available >= :q AND itemKey = :k
-// 1 Needs:    qtyCommitted += q, qtyOpen -= q        IF #status = OPEN AND qtyOpen >= :q
-// 2 Users:    activeClaims += 1                      IF activeClaims < :max
-// 3 Claims:   await new Claim({...}).toTxPut()
-// 4 StockMovements: available -> reserved
-// On TransactionCanceledException, cancellationCodes(err):
-//   [0] 409 STOCK_SHORT { availableNow }   [1] 409 NEED_FULL { roomNow }   [2] 409 CLAIM_LIMIT
-//   TransactionConflict: retry once after 50-150 ms
-// After commit: scheduleClaimExpiry, save scheduleName on the claim, notifyClaimMade.
 const claim = async (volunteerId, bundleId, needId, qty) => {
-    throw new apiError(501, "Not implemented yet: claim", "NOT_IMPLEMENTED");
+    const [bundle, need] = await Promise.all([Bundle.findById(bundleId), Need.findById(needId)]);
+    if (!bundle) throw new apiError(404, "Bundle not found", "NOT_FOUND");
+    if (!need) throw new apiError(404, "Need not found", "NOT_FOUND");
+    if (bundle.itemKey !== need.itemKey) {
+        throw new apiError(400, "Bundle and need are different items", "ITEM_MISMATCH");
+    }
+
+    const claimDoc = new Claim({
+        bundleId,
+        needId,
+        volunteerId,
+        providerId: bundle.providerId,
+        shelterId: need.shelterId,
+        qty,
+        claimExpiresAt: Date.now() + LIMITS.CLAIM_WINDOW_MS,
+    });
+
+    const movement = new StockMovement({
+        bundleId,
+        from: "available",
+        to: "reserved",
+        qty,
+        claimId: claimDoc.claimId,
+        needId,
+        actorId: volunteerId,
+        reason: MOVE_REASONS.CLAIM,
+    });
+
+    const items = [
+        // 0: bundle, available -> reserved
+        {
+            Update: {
+                TableName: Bundle.tableName,
+                Key: { bundleId },
+                UpdateExpression: "SET #a = #a - :q, #r = #r + :q",
+                ConditionExpression: "#a >= :q AND itemKey = :k",
+                ExpressionAttributeNames: { "#a": "available", "#r": "reserved" },
+                ExpressionAttributeValues: { ":q": qty, ":k": need.itemKey },
+            },
+        },
+        // 1: need, take room
+        {
+            Update: {
+                TableName: Need.tableName,
+                Key: { needId },
+                UpdateExpression: "SET qtyCommitted = qtyCommitted + :q, qtyOpen = qtyOpen - :q",
+                ConditionExpression: "#s = :open AND qtyOpen >= :q",
+                ExpressionAttributeNames: { "#s": "status" },
+                ExpressionAttributeValues: { ":q": qty, ":open": NEED_STATUS.OPEN },
+            },
+        },
+        // 2: volunteer, claim limit
+        {
+            Update: {
+                TableName: User.tableName,
+                Key: { userId: volunteerId },
+                UpdateExpression: "ADD activeClaims :one",
+                ConditionExpression:
+                    "attribute_exists(userId) AND (attribute_not_exists(activeClaims) OR activeClaims < :max)",
+                ExpressionAttributeValues: { ":one": 1, ":max": LIMITS.MAX_ACTIVE_CLAIMS },
+            },
+        },
+        // 3: the claim, 4: the ledger row
+        await claimDoc.toTxPut(),
+        await movement.toTxPut(),
+    ];
+
+    for (let attempt = 0; ; attempt++) {
+        try {
+            await ddb.send(new TransactWriteCommand({ TransactItems: items }));
+            break;
+        } catch (error) {
+            if (!isTxCancelled(error)) throw error;
+            const codes = cancellationCodes(error);
+
+            if (codes.includes("TransactionConflict")) {
+                if (attempt === 0) {
+                    await sleep(50 + Math.random() * 100);
+                    continue;
+                }
+                throw new apiError(409, "Too many people claiming right now, try again", "BUSY");
+            }
+            if (codes[0] === "ConditionalCheckFailed") {
+                const fresh = await Bundle.findById(bundleId);
+                const availableNow = fresh?.available ?? 0;
+                throw new apiError(409, `Only ${availableNow} left`, "STOCK_SHORT", [{ availableNow }]);
+            }
+            if (codes[1] === "ConditionalCheckFailed") {
+                const fresh = await Need.findById(needId);
+                const roomNow = fresh?.status === NEED_STATUS.OPEN ? fresh.qtyOpen : 0;
+                throw new apiError(409, `Shelter only needs ${roomNow} more`, "NEED_FULL", [{ roomNow }]);
+            }
+            if (codes[2] === "ConditionalCheckFailed") {
+                throw new apiError(409, "You have too many active claims", "CLAIM_LIMIT");
+            }
+            throw error;
+        }
+    }
+
+    // After commit: need status, timer, then notifications. None of them may fail the claim.
+    await syncNeed(needId);
+
+    try {
+        const scheduleName = await scheduleClaimExpiry(claimDoc.claimId, claimDoc.claimExpiresAt);
+        claimDoc.scheduleName = scheduleName;
+        await Claim.findByIdAndUpdate(claimDoc.claimId, { scheduleName });
+    } catch (error) {
+        console.error("Could not schedule claim expiry:", error);
+    }
+
+    await notifyClaimMade(claimDoc);
+    return claimDoc;
 };
 
-// TODO: CLAIMED -> CANCELLED. reserved -> available, need gets the room back, activeClaims -= 1
+// CLAIMED -> CANCELLED: reserved -> available, need gets the room back, volunteer frees a slot
 const cancelClaim = async (volunteerId, claimId) => {
-    throw new apiError(501, "Not implemented yet: cancelClaim", "NOT_IMPLEMENTED");
+    const claimDoc = await Claim.findById(claimId);
+    if (!claimDoc) throw new apiError(404, "Claim not found", "NOT_FOUND");
+    if (claimDoc.volunteerId !== volunteerId) throw new apiError(403, "Not your claim", "FORBIDDEN");
+    if (claimDoc.status !== CLAIM_STATUS.CLAIMED) {
+        throw new apiError(409, `Claim is ${claimDoc.status}`, "CLAIM_NOT_ACTIVE");
+    }
+
+    const { bundleId, needId, qty } = claimDoc;
+    const now = new Date().toISOString();
+
+    const movement = new StockMovement({
+        bundleId,
+        from: "reserved",
+        to: "available",
+        qty,
+        claimId,
+        needId,
+        actorId: volunteerId,
+        reason: MOVE_REASONS.CANCEL,
+    });
+
+    const items = [
+        // 0: the claim, only if still CLAIMED (a pickup or expiry may have won)
+        {
+            Update: {
+                TableName: Claim.tableName,
+                Key: { claimId },
+                UpdateExpression: "SET #s = :cancelled, updatedAt = :now",
+                ConditionExpression: "#s = :claimed AND volunteerId = :me",
+                ExpressionAttributeNames: { "#s": "status" },
+                ExpressionAttributeValues: {
+                    ":cancelled": CLAIM_STATUS.CANCELLED,
+                    ":claimed": CLAIM_STATUS.CLAIMED,
+                    ":me": volunteerId,
+                    ":now": now,
+                },
+            },
+        },
+        // 1: bundle, reserved -> available
+        {
+            Update: {
+                TableName: Bundle.tableName,
+                Key: { bundleId },
+                UpdateExpression: "SET reserved = reserved - :q, available = available + :q, updatedAt = :now",
+                ConditionExpression: "reserved >= :q",
+                ExpressionAttributeValues: { ":q": qty, ":now": now },
+            },
+        },
+        // 2: need, give the room back
+        {
+            Update: {
+                TableName: Need.tableName,
+                Key: { needId },
+                UpdateExpression: "SET qtyCommitted = qtyCommitted - :q, updatedAt = :now",
+                ConditionExpression: "qtyCommitted >= :q",
+                ExpressionAttributeValues: { ":q": qty, ":now": now },
+            },
+        },
+        // 3: volunteer, one less active claim
+        {
+            Update: {
+                TableName: User.tableName,
+                Key: { userId: volunteerId },
+                UpdateExpression: "SET activeClaims = activeClaims - :one, updatedAt = :now",
+                ConditionExpression: "activeClaims >= :one",
+                ExpressionAttributeValues: { ":one": 1, ":now": now },
+            },
+        },
+        // 4: the ledger row
+        await movement.toTxPut(),
+    ];
+
+    for (let attempt = 0; ; attempt++) {
+        try {
+            await ddb.send(new TransactWriteCommand({ TransactItems: items }));
+            break;
+        } catch (error) {
+            if (!isTxCancelled(error)) throw error;
+            const codes = cancellationCodes(error);
+
+            if (codes.includes("TransactionConflict")) {
+                if (attempt === 0) {
+                    await sleep(50 + Math.random() * 100);
+                    continue;
+                }
+                throw new apiError(409, "Too many changes right now, try again", "BUSY");
+            }
+            if (codes[0] === "ConditionalCheckFailed") {
+                const fresh = await Claim.findById(claimId);
+                throw new apiError(409, `Claim is ${fresh?.status}`, "CLAIM_NOT_ACTIVE");
+            }
+            throw error;
+        }
+    }
+
+    // After commit: stop the timer, fix the need's status, tell people. None of these may fail the cancel.
+    await cancelClaimExpiry(claimDoc.scheduleName);
+    await syncNeed(needId);
+
+    const updated = await Claim.findById(claimId);
+    await notifyClaimReleased(updated);
+    return updated;
 };
 
 // TODO: same as cancel, status EXPIRED, actor "system", IF claimExpiresAt <= now. Called by the scheduler.

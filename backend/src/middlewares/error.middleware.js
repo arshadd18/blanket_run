@@ -6,17 +6,17 @@ const notFound = (req, res, next) => {
 
 // eslint-disable-next-line no-unused-vars
 const errorHandler = (err, req, res, next) => {
-    if (err.type === "entity.parse.failed") {
-        err = new apiError(400, "Invalid JSON", "BAD_REQUEST");
-    }
-    const statusCode = err.statusCode || 500;
+    if (err?.type === "entity.parse.failed") err = new apiError(400, "Body is not valid JSON", "BAD_REQUEST");
+
+    const known = err instanceof apiError;
+    const statusCode = known ? err.statusCode : 500;
     if (statusCode >= 500) console.error(`[${req.method} ${req.path}]`, err);
 
     res.status(statusCode).json({
         success: false,
-        message: err instanceof apiError ? err.message : "Internal server error",
-        code: err.code || (statusCode >= 500 ? "INTERNAL" : ""),
-        errors: err.errors || [],
+        message: known ? err.message : "Internal server error",
+        code: known ? err.code : "INTERNAL",
+        errors: known ? err.errors : [],
     });
 };
 

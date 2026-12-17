@@ -33,7 +33,8 @@ Resources:
       ClientName: blanket-run-web-${sls:stage}
       UserPoolId: !Ref UserPool
       GenerateSecret: false
-      ExplicitAuthFlows: [ALLOW_USER_SRP_AUTH, ALLOW_REFRESH_TOKEN_AUTH]
+      # USER_PASSWORD_AUTH lets the team get test tokens from the AWS CLI (docs/setup.md)
+      ExplicitAuthFlows: [ALLOW_USER_SRP_AUTH, ALLOW_USER_PASSWORD_AUTH, ALLOW_REFRESH_TOKEN_AUTH]
       ReadAttributes: [email, email_verified, name, phone_number, custom:role]
       WriteAttributes: [email, name, phone_number, custom:role]
       PreventUserExistenceErrors: ENABLED
