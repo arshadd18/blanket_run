@@ -1054,6 +1054,43 @@
           ]
         },
         {
+          "name": "Race test (DEMO_MODE only): 20 volunteers, 30 blankets",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "x-dev-user",
+                "value": "{{volunteer}}",
+                "description": "Local only. On AWS remove this and use Authorization: Bearer {{idToken}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/demo/race",
+            "description": "",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"stock\": 30,\n  \"volunteers\": 20,\n  \"qty\": 5\n}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const d = pm.response.json().data;",
+                  "pm.test('0 oversold', () => pm.expect(d.oversold).to.eql(0));",
+                  "pm.test('all checks pass', () => pm.expect(d.balanced).to.eql(true));",
+                  "console.log(`${d.won} of ${d.volunteers} won, ${d.retries} retries, ${d.tookMs} ms`);"
+                ]
+              }
+            }
+          ]
+        },
+        {
           "name": "My notifications (unread)",
           "request": {
             "method": "GET",

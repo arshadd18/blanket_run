@@ -47,3 +47,7 @@ export const notificationService = {
     list: (unread = false) => api.get("/notifications", { params: unread ? { unread: 1 } : {} }),
     markRead: (ids) => api.post("/notifications/read", ids ? { ids } : { all: true }),
 };
+
+export const demoService = {
+    race: (body) => api.post("/demo/race", body),
+};

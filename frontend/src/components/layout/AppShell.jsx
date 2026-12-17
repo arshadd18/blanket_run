@@ -1,3 +1,4 @@
+import { Link, useLocation } from "react-router-dom";
 import { useAuth } from "../../context/AuthContext.jsx";
 import { useSocket } from "../../context/SocketContext.jsx";
 import NotificationBell from "./NotificationBell.jsx";
@@ -7,12 +8,16 @@ const ROLE_TEXT = { volunteer: "Volunteer", shelter: "Shelter", provider: "Colle
 export default function AppShell({ children }) {
     const { user, logout } = useAuth();
     const { online } = useSocket();
+    const { pathname } = useLocation();
+    const onRace = pathname === "/race";
 
     return (
         <div className="min-h-dvh">
             <header className="bg-night text-white">
                 <div className="mx-auto flex max-w-5xl items-center gap-3 px-4 py-3">
-                    <h1 className="text-xl font-extrabold">Blanket Run</h1>
+                    <Link to={`/${user?.role}`} className="text-xl font-extrabold">
+                        Blanket Run
+                    </Link>
                     <span className="hidden text-sm text-white/70 sm:inline">
                         {user?.name}, {ROLE_TEXT[user?.role]}
                     </span>
@@ -20,6 +25,12 @@ export default function AppShell({ children }) {
                         className={`ml-auto h-2 w-2 rounded-full ${online ? "bg-moss" : "bg-white/30"}`}
                         title={online ? "Live updates on" : "Refreshing every few seconds"}
                     />
+                    <Link
+                        to={onRace ? `/${user?.role}` : "/race"}
+                        className="rounded-lg px-3 py-2 text-sm font-bold text-white/80 hover:bg-night-soft hover:text-white"
+                    >
+                        {onRace ? "Back" : "Race test"}
+                    </Link>
                     <NotificationBell />
                     <button onClick={logout} className="rounded-lg px-3 py-2 text-sm font-bold text-white/80 hover:bg-night-soft hover:text-white">
                         Sign out

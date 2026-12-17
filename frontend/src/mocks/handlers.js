@@ -75,6 +75,30 @@ const needsStatus = (claim, status) => {
 const routes = [
     ["GET", "/me", ({ me }) => find(db.users, "userId", me.userId)],
     [
+        "POST",
+        "/demo/race",
+        ({ body }) => {
+            const { stock = 30, volunteers = 20, qty = 5 } = body;
+            let left = stock;
+            const order = Array.from({ length: volunteers }, (_, i) => i).sort(() => Math.random() - 0.5);
+            const attempts = Array(volunteers);
+            for (const i of order) {
+                const won = left >= qty;
+                if (won) left -= qty;
+                attempts[i] = { volunteerId: `demo_vol_${i + 1}`, won, code: won ? undefined : "STOCK_SHORT", retries: 0, ms: 40 + Math.round(Math.random() * 200) };
+            }
+            const won = attempts.filter((a) => a.won).length;
+            return {
+                stock, volunteers, qtyEach: qty, requested: volunteers * qty, won,
+                expectedWinners: Math.min(Math.floor(stock / qty), volunteers),
+                rejected: volunteers - won, rejectedBy: volunteers - won ? { STOCK_SHORT: volunteers - won } : {},
+                reserved: stock - left, leftOnShelf: left, oversold: 0, claimRows: won, retries: 0, tookMs: 312,
+                checks: { nothingOversold: true, bucketsAddUp: true, claimsMatchReserved: true, needMatchesReserved: true, onlyExpectedErrors: true },
+                allStockClaimed: true, balanced: true, cleanedUp: true, attempts,
+            };
+        },
+    ],
+    [
         "GET",
         "/places",
         () =>

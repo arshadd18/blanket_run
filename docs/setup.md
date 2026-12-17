@@ -294,3 +294,11 @@ The collection lives in the repo, so nobody needs a paid Postman plan.
 From the terminal: `npx newman run ../postman/blanket-run.postman_collection.json -e ../postman/local.postman_environment.json`
 
 Changed a request? Export the collection again (Collection v2.1) over the same file and commit it. One person owns the file to avoid merge conflicts.
+
+## Race test and the local emulator
+
+The app has a **Race test** page (header link) that calls `POST /demo/race`. It needs `DEMO_MODE=true` on the backend.
+
+On real DynamoDB every run must show **0 oversold** and all checks passing. Run it 10+ times on AWS before the demo.
+
+Locally we tested against moto, and its transactions are **not** fully isolated under heavy parallel load: a raw SDK test with no app code broke about 2 runs in 150, so a rare red result there comes from the emulator, not the code. DynamoDB Local (the Docker image in this repo) and real DynamoDB are the ones that count.

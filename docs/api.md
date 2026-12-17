@@ -238,6 +238,12 @@ Fields with no value may be missing instead of `null`. Treat both the same.
 | --- | --- |
 | `GET /places` | All roles. **200** `data`: `[{ "userId", "role", "name", "lat", "lng" }]` for every provider and shelter. Use it to show names instead of `providerId` / `shelterId` |
 
+### Race test (only when `DEMO_MODE=true`, otherwise 404)
+
+| Call | Notes |
+| --- | --- |
+| `POST /demo/race` | All roles. Body `{ "stock": 30, "volunteers": 20, "qty": 5 }` (all optional). Runs `volunteers` real claims at once on a throwaway bundle, retries BUSY up to 3 times, then releases and writes off the test stock. **200** `data`: `{ won, expectedWinners, rejected, rejectedBy, reserved, oversold, retries, tookMs, checks: { nothingOversold, bucketsAddUp, claimsMatchReserved, needMatchesReserved, onlyExpectedErrors }, balanced, allStockClaimed, cleanedUp, attempts: [{ volunteerId, won, code?, retries, ms }] }` |
+
 ### Bundles (provider only)
 
 | | |

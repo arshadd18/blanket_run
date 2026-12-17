@@ -6,6 +6,7 @@ import Login from "./pages/auth/Login.jsx";
 import VolunteerHome from "./pages/volunteer/VolunteerHome.jsx";
 import ShelterHome from "./pages/shelter/ShelterHome.jsx";
 import ProviderHome from "./pages/provider/ProviderHome.jsx";
+import RaceTest from "./pages/RaceTest.jsx";
 
 // Only lets in the role the page is for; everyone else goes to their own page or to login
 function RoleRoute({ role, children }) {
@@ -14,6 +15,12 @@ function RoleRoute({ role, children }) {
     if (!user) return <Navigate to="/login" replace />;
     if (user.role !== role) return <Navigate to={`/${user.role}`} replace />;
     return children;
+}
+
+function SignedIn({ children }) {
+    const { user, loading } = useAuth();
+    if (loading) return <p className="p-8 text-muted">Loading…</p>;
+    return user ? children : <Navigate to="/login" replace />;
 }
 
 function Home() {
@@ -34,6 +41,7 @@ export default function App() {
                             <Route path="/volunteer" element={<RoleRoute role="volunteer"><VolunteerHome /></RoleRoute>} />
                             <Route path="/shelter" element={<RoleRoute role="shelter"><ShelterHome /></RoleRoute>} />
                             <Route path="/provider" element={<RoleRoute role="provider"><ProviderHome /></RoleRoute>} />
+                            <Route path="/race" element={<SignedIn><RaceTest /></SignedIn>} />
                             <Route path="*" element={<Navigate to="/" replace />} />
                         </Routes>
                     </BrowserRouter>
