@@ -95,3 +95,30 @@ test("Mark all reaches beyond 50, is repeatable and leaves other inboxes alone",
     assert.equal((await api(s, "GET", bell)).length, 1);
     await api(p, "GET", "/notifications?unread=yes", undefined, 400);
 });
+
+test("Pickup alerts are unique per volunteer and need in both creation orders", async () => {
+    const { Need } = await import("../src/models/need.model.js");
+    const { pingNearbyVolunteers } = await import("../src/services/notify.service.js");
+    const stock = { itemType: "blanket", category: "kids", qty: 5 };
+    const postNeed = () => api(s, "POST", "/needs", { ...stock, urgency: "HIGH" }, 201);
+    const alerts = async (needId, id) =>
+        (await Notification.findForUser(id)).filter(row => row.type === "NEW_PICKUP" && row.needId === needId);
+
+    await api(v, "POST", "/me/location", point);
+    const first = await postNeed();
+    const bundle = await api(p, "POST", "/bundles", stock, 201);
+    await api(p, "POST", "/bundles", stock, 201);
+    assert.equal((await alerts(first.needId, "v")).length, 1);
+    assert.deepEqual((await Need.findById(first.needId)).notifiedVolunteerIds, ["v"]);
+
+    const second = await postNeed();
+    assert.equal((await alerts(second.needId, "v")).length, 1);
+    await User.create({ userId: "v2", role: "volunteer", name: "Other", email: "v2@example.test", ...point });
+    await api("v2:volunteer", "POST", "/me/location", point);
+    const ping = () => pingNearbyVolunteers(bundle, { type: "NEW_PICKUP", title: "Pickup", message: "Ready" }, second);
+    assert.deepEqual((await Promise.all([ping(), ping()])).flat(), ["v2"]);
+    assert.deepEqual(await ping(), []);
+    assert.equal((await alerts(second.needId, "v2")).length, 1);
+    assert.equal((await alerts(second.needId, "v")).length, 1);
+    assert.deepEqual((await Need.findById(second.needId)).notifiedVolunteerIds.sort(), ["v", "v2"]);
+});
