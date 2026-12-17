@@ -53,6 +53,14 @@ const schemas = {
         unread: z.enum(["1", "0", "true", "false"]).optional().transform(value => value === "1" || value === "true"),
     }),
 
+    raceTest: z
+        .object({
+            stock: z.number().int().min(1).max(200).default(30),
+            volunteers: z.number().int().min(2).max(40).default(20),
+            qty: z.number().int().min(1).max(20).default(5),
+        })
+        .strict(),
+
     markRead: z.union([
         z.object({ ids: notificationIds }).strict(),
         z.object({ sks: notificationIds }).strict(),

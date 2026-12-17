@@ -12,6 +12,8 @@ import bundleRouter from "./routes/bundle.route.js";
 import needRouter from "./routes/need.route.js";
 import claimRouter from "./routes/claim.route.js";
 import notificationRouter from "./routes/notification.route.js";
+import placeRouter from "./routes/place.route.js";
+import demoRouter from "./routes/demo.route.js";
 
 const app = express();
 
@@ -32,6 +34,8 @@ app.use("/api/v1/bundles", bundleRouter);
 app.use("/api/v1/needs", needRouter);
 app.use("/api/v1/claims", claimRouter);
 app.use("/api/v1/notifications", notificationRouter);
+app.use("/api/v1/places", placeRouter);
+app.use("/api/v1/demo", demoRouter);
 
 app.use(notFound);
 app.use(errorHandler);

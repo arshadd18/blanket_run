@@ -1,0 +1,70 @@
+import AppShell from "../../components/layout/AppShell.jsx";
+import ItemForm from "../../components/cards/ItemForm.jsx";
+import BundleCard from "../../components/cards/BundleCard.jsx";
+import { bundleService, boardService } from "../../services/index.js";
+import { useLive } from "../../hooks/useLive.js";
+import { usePlaces } from "../../hooks/usePlaces.js";
+import { useToast } from "../../context/ToastContext.jsx";
+import { itemLabel, errorText } from "../../utils/format.js";
+
+// Proves the hard part: every bundle's buckets still add up after all the races and changes
+function StockCheck() {
+    const { data } = useLive(() => boardService.integrity(), { pollMs: 15000 });
+    if (!data) return null;
+    const ok = data.ok && !(data.mismatches?.length);
+
+    return (
+        <p className={`mt-6 rounded-lg px-4 py-3 text-sm ${ok ? "bg-moss/10 text-moss" : "bg-madder/10 text-madder"}`}>
+            <b>{ok ? "Stock check passed." : "Stock check found a problem."}</b>{" "}
+            {ok
+                ? `Across ${data.bundles} bundles, every item is counted exactly once: on the shelf, claimed, on the road, delivered or written off.`
+                : `${data.broken?.length || 0} bundles don't add up. Tell the team.`}
+        </p>
+    );
+}
+
+export default function ProviderHome() {
+    const toast = useToast();
+    const places = usePlaces();
+    const bundles = useLive(() => bundleService.mine());
+    const list = bundles.data || [];
+
+    const add = async (body) => {
+        try {
+            await bundleService.create(body);
+            toast(`Added ${itemLabel(body, body.qty)}. Volunteers near you are being told.`);
+            bundles.reload();
+            return true;
+        } catch (error) {
+            toast(errorText(error), "error");
+            return false;
+        }
+    };
+
+    return (
+        <AppShell>
+            <div className="grid gap-8 md:grid-cols-[1fr_20rem]">
+                <section className="order-2 md:order-1">
+                    <h2 className="text-2xl font-bold">Your stock</h2>
+                    <div className="mt-4 space-y-3">
+                        {bundles.loading && <p className="text-muted">Loading…</p>}
+                        {!bundles.loading && list.length === 0 && (
+                            <p className="rounded-xl bg-white p-5 text-muted ring-1 ring-line">No donations logged yet. Add what came in today.</p>
+                        )}
+                        {list.map((b) => (
+                            <BundleCard key={b.bundleId} bundle={b} places={places} onChange={bundles.reload} />
+                        ))}
+                    </div>
+                    <StockCheck />
+                </section>
+
+                <section className="order-1 md:order-2">
+                    <h2 className="text-2xl font-bold">Log a donation</h2>
+                    <div className="mt-4">
+                        <ItemForm submitText="Add to stock" onSubmit={add} />
+                    </div>
+                </section>
+            </div>
+        </AppShell>
+    );
+}

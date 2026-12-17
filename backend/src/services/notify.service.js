@@ -4,7 +4,7 @@ import { User } from "../models/user.model.js";
 import { Bundle } from "../models/bundle.model.js";
 import { Need } from "../models/need.model.js";
 import { Notification } from "../models/notification.model.js";
-import { pushToUser, pushToUsers } from "../utils/ws.js";
+import { pushToUser, pushToUsers, pushToAll } from "../utils/ws.js";
 import { sendEmail } from "../utils/mailer.js";
 import { findNearby } from "./location.service.js";
 
@@ -35,8 +35,14 @@ const sendNotification = async (userId, { email = false, ...fields }) => {
     }
 };
 
-// TODO (Day 3): push { type: "board.changed", ...refs } to every open connection
-const notifyBoardChanged = async (refs = {}) => refs;
+const notifyBoardChanged = async (refs = {}) => {
+    try {
+        return await pushToAll({ type: "board.changed", ...refs });
+    } catch (error) {
+        console.error("Failed to notify board change:", error?.message);
+        return 0;
+    }
+};
 
 // Persist the bell row and deduplication marker together, even when two bundles arrive concurrently.
 const savePickup = async (needId, userId, fields) => {
