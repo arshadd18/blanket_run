@@ -7,6 +7,8 @@
   "scripts": {
     "dev": "node --watch --env-file=.env src/local.js",
     "start": "node --env-file=.env src/local.js",
+    "test:local": "node --test test/controllers.local.mjs",
+    "test:controllers": "node --experimental-test-module-mocks --test test/controllers.mjs",
     "test": "node --test test/*.test.js",
     "db:up": "docker compose -f ../docker-compose.yml up -d",
     "db:tables": "node --env-file=.env scripts/createLocalTables.js",
