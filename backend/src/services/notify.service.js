@@ -106,4 +106,94 @@ const notifyClaimUpdated = async (claim) => {
     }
 };
 
-export { sendNotification, notifyNewStock, notifyNewNeed, notifyClaimMade, notifyClaimUpdated, notifyBoardChanged };
+const notifyClaimReleased = async (claim) => {
+    await sendNotification(claim.volunteerId, {
+        type: NOTIFICATION_TYPES.CLAIM_RELEASED,
+        title: claim.status === "EXPIRED" ? "Your claim expired" : "Claim updated",
+        message:
+            claim.status === "EXPIRED"
+                ? `The ${claim.qty} items went back on the board`
+                : `Your claim is now ${claim.status === "CLAIMED" ? `${claim.qty} items` : claim.status.toLowerCase()}`,
+        claimId: claim.claimId,
+    });
+    await notifyClaimUpdated(claim);
+    await notifyBoardChanged({ claimId: claim.claimId });
+};
+
+const notifyPickedUp = async (claim) => {
+    await sendNotification(claim.shelterId, {
+        type: NOTIFICATION_TYPES.PICKED_UP,
+        title: "On the way",
+        message: `${claim.qty} items picked up and heading to you`,
+        claimId: claim.claimId,
+    });
+    await notifyClaimUpdated(claim);
+};
+
+const notifyDelivered = async (claim) => {
+    await sendNotification(claim.providerId, {
+        type: NOTIFICATION_TYPES.DELIVERED,
+        title: "Your donation arrived",
+        message: `${claim.qty} items reached the shelter`,
+        claimId: claim.claimId,
+        email: true,
+    });
+    await sendNotification(claim.shelterId, {
+        type: NOTIFICATION_TYPES.DELIVERED,
+        title: "Delivered",
+        message: `${claim.qty} items delivered`,
+        claimId: claim.claimId,
+    });
+    await notifyClaimUpdated(claim);
+    await notifyBoardChanged({ claimId: claim.claimId });
+};
+
+const notifyNeedChanged = async (claim) => {
+    const { dropHere, surplus } = claim.pendingChange;
+    await sendNotification(claim.volunteerId, {
+        type: NOTIFICATION_TYPES.NEED_CHANGED,
+        title: "The shelter needs fewer now",
+        message: `Drop ${dropHere} there. Reroute or return the other ${surplus}`,
+        claimId: claim.claimId,
+        email: true,
+    });
+    await notifyClaimUpdated(claim);
+};
+
+const notifyRerouted = async (claim) => {
+    await sendNotification(claim.shelterId, {
+        type: NOTIFICATION_TYPES.REROUTED,
+        title: "Extra items heading your way",
+        message: `${claim.qty} items rerouted to you`,
+        claimId: claim.claimId,
+        email: true,
+    });
+    await notifyClaimUpdated(claim);
+    await notifyBoardChanged({ claimId: claim.claimId });
+};
+
+const notifyReturnComing = async (claim) => {
+    await sendNotification(claim.providerId, {
+        type: NOTIFICATION_TYPES.RETURN_COMING,
+        title: "Items coming back",
+        message: `A volunteer is bringing ${claim.qty} items back to you`,
+        claimId: claim.claimId,
+        email: true,
+    });
+    await notifyClaimUpdated(claim);
+};
+
+export {
+    sendNotification,
+    notifyNewStock,
+    notifyNewNeed,
+    notifyClaimMade,
+    notifyClaimUpdated,
+    notifyBoardChanged,
+    notifyClaimReleased,
+    notifyPickedUp,
+    notifyDelivered,
+    notifyNeedChanged,
+    notifyRerouted,
+    notifyReturnComing,
+};
