@@ -1,4 +1,5 @@
 import { Claim } from "../models/claim.model.js";
+import { Bundle } from "../models/bundle.model.js";
 import { asyncHandler } from "../utils/asyncHandler.js";
 import { apiResponse } from "../utils/apiResponse.js";
 import * as stock from "../services/stock.service.js";
@@ -7,7 +8,14 @@ import { trackTrip } from "../services/location.service.js";
 const getMyClaims = asyncHandler(async (req, res) => {
     const claims = await Claim.find({ volunteerId: req.user.userId }, { sort: "desc" });
 
-    return res.status(200).json(new apiResponse(200, claims, "Claims fetched"));
+    // Add what is being carried, so the app can say "5 adult blankets"
+    const bundleIds = [...new Set(claims.map((claim) => claim.bundleId))];
+    const bundles = await Promise.all(bundleIds.map((bundleId) => Bundle.findById(bundleId)));
+    const items = Object.fromEntries(bundles.filter(Boolean).map((b) => [b.bundleId, { itemType: b.itemType, category: b.category }]));
+
+    const result = claims.map((claim) => ({ ...claim.toObject(), ...items[claim.bundleId] }));
+
+    return res.status(200).json(new apiResponse(200, result, "Claims fetched"));
 });
 
 const createClaim = asyncHandler(async (req, res) => {

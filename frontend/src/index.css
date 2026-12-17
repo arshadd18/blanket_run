@@ -1,1 +1,50 @@
 @import "tailwindcss";
+
+/* Night indigo for chrome, frost for the page, wool colours for stock. */
+@theme {
+    --color-night: #1d2747;
+    --color-night-soft: #2c3863;
+    --color-frost: #eef2f6;
+    --color-ink: #1d2747;
+    --color-muted: #5b6583;
+    --color-line: #d6dde8;
+    --color-wool: #e2b33c;
+    --color-wool-dark: #9a7414;
+    --color-madder: #b8432f;
+    --color-sky: #7fa6d6;
+    --color-moss: #4f7d5b;
+    --color-stone: #a3a8b5;
+
+    --font-display: "Bricolage Grotesque", system-ui, sans-serif;
+    --font-body: "Atkinson Hyperlegible", system-ui, sans-serif;
+}
+
+html {
+    background: var(--color-frost);
+    color: var(--color-ink);
+    font-family: var(--font-body);
+    -webkit-font-smoothing: antialiased;
+}
+
+h1,
+h2,
+h3 {
+    font-family: var(--font-display);
+    letter-spacing: -0.01em;
+}
+
+:focus-visible {
+    outline: 3px solid var(--color-wool);
+    outline-offset: 2px;
+}
+
+.leaflet-container {
+    font-family: var(--font-body);
+}
+
+@media (prefers-reduced-motion: reduce) {
+    * {
+        transition: none !important;
+        animation: none !important;
+    }
+}

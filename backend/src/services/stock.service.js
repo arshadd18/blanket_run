@@ -7,7 +7,19 @@ import { Bundle } from "../models/bundle.model.js";
 import { Need } from "../models/need.model.js";
 import { Claim } from "../models/claim.model.js";
 import { StockMovement } from "../models/stockMovement.model.js";
-import { notifyNewStock, notifyNewNeed, notifyClaimMade, notifyClaimReleased } from "./notify.service.js";
+import { roadKm } from "../utils/geo.js";
+import {
+    notifyNewStock,
+    notifyNewNeed,
+    notifyClaimMade,
+    notifyClaimReleased,
+    notifyPickedUp,
+    notifyDelivered,
+    notifyNeedChanged,
+    notifyRerouted,
+    notifyReturnComing,
+    notifyBoardChanged,
+} from "./notify.service.js";
 
 // Every change to stock or need quantities lives here, each one a single TransactWriteItems
 // that also writes a StockMovement row. Rules: design doc sections 7, 8 and 11.
@@ -328,40 +340,595 @@ const cancelClaim = async (volunteerId, claimId) => {
     return updated;
 };
 
-// TODO: same as cancel, status EXPIRED, actor "system", IF claimExpiresAt <= now. Called by the scheduler.
+
+const nowIso = () => new Date().toISOString();
+
+// One Update item for a transaction.
+// change: numbers to add, e.g. { available: -5, reserved: 5 }. A field that goes down must not go below 0.
+// set: plain values to set. remove: attributes to delete. conditions: extra checks using names/values.
+const updateItem = (Model, key, { change = {}, set = {}, remove = [], conditions = [], names = {}, values = {} } = {}) => {
+    const parts = [];
+    const checks = [...conditions];
+    const attributeNames = { ...names };
+    const attributeValues = { ...values, ":now": nowIso() };
+
+    Object.entries(change).forEach(([field, amount], i) => {
+        if (!amount) return;
+        attributeNames[`#c${i}`] = field;
+        attributeValues[`:c${i}`] = amount;
+        parts.push(`#c${i} = #c${i} + :c${i}`);
+        if (amount < 0) {
+            attributeValues[`:m${i}`] = -amount;
+            checks.push(`#c${i} >= :m${i}`);
+        }
+    });
+
+    Object.entries(set).forEach(([field, value], i) => {
+        attributeNames[`#s${i}`] = field;
+        attributeValues[`:s${i}`] = value;
+        parts.push(`#s${i} = :s${i}`);
+    });
+
+    parts.push("updatedAt = :now");
+
+    remove.forEach((field, i) => (attributeNames[`#r${i}`] = field));
+    const removePart = remove.length ? " REMOVE " + remove.map((_, i) => `#r${i}`).join(", ") : "";
+
+    return {
+        Update: {
+            TableName: Model.tableName,
+            Key: key,
+            UpdateExpression: "SET " + parts.join(", ") + removePart,
+            ...(checks.length && { ConditionExpression: checks.join(" AND ") }),
+            ExpressionAttributeNames: attributeNames,
+            ExpressionAttributeValues: attributeValues,
+        },
+    };
+};
+
+// A claim moving from one status to another. Only works if it is still in `fromStatus`.
+const claimItem = (claim, fromStatus, { set = {}, remove = [], conditions = [], names = {}, values = {} } = {}) =>
+    updateItem(Claim, { claimId: claim.claimId }, {
+        set,
+        remove,
+        conditions: ["#st = :from", ...conditions],
+        names: { "#st": "status", ...names },
+        values: { ":from": fromStatus, ...values },
+    });
+
+// Sends the transaction. Retries once on a conflict. On a failed condition, explain(index)
+// says which item failed (index into items) and returns the apiError to throw.
+const runTransaction = async (items, explain) => {
+    for (let attempt = 0; ; attempt++) {
+        try {
+            await ddb.send(new TransactWriteCommand({ TransactItems: items }));
+            return;
+        } catch (error) {
+            if (!isTxCancelled(error)) throw error;
+            const codes = cancellationCodes(error);
+
+            if (codes.includes("TransactionConflict")) {
+                if (attempt === 0) {
+                    await sleep(50 + Math.random() * 100);
+                    continue;
+                }
+                throw new apiError(409, "Too many people are changing this right now, try again", "BUSY");
+            }
+
+            const failed = codes.indexOf("ConditionalCheckFailed");
+            const known = failed === -1 ? null : await explain(failed);
+            if (known) throw known;
+            throw error;
+        }
+    }
+};
+
+const getOwnClaim = async (claimId, userId, field = "volunteerId") => {
+    const claim = await Claim.findById(claimId);
+    if (!claim) throw new apiError(404, "Claim not found", "NOT_FOUND");
+    if (claim[field] !== userId) throw new apiError(403, "Not your claim", "FORBIDDEN");
+    return claim;
+};
+
+const notActive = (claim) => new apiError(409, `Claim is ${claim.status}`, "CLAIM_NOT_ACTIVE");
+
+// Called by the scheduler. Same as cancel, but only if the window really ran out and nobody picked up.
 const expireClaim = async (claimId) => {
-    throw new apiError(501, "Not implemented yet: expireClaim", "NOT_IMPLEMENTED");
+    const claimDoc = await Claim.findById(claimId);
+    if (!claimDoc || claimDoc.status !== CLAIM_STATUS.CLAIMED) return { skipped: true };
+
+    const { bundleId, needId, qty, volunteerId } = claimDoc;
+    const now = new Date().toISOString();
+
+    const movement = new StockMovement({
+        bundleId,
+        from: "reserved",
+        to: "available",
+        qty,
+        claimId,
+        needId,
+        actorId: "system",
+        reason: MOVE_REASONS.EXPIRE,
+    });
+
+    const items = [
+        // 0: the claim, only if still CLAIMED and the time is up
+        {
+            Update: {
+                TableName: Claim.tableName,
+                Key: { claimId },
+                UpdateExpression: "SET #s = :expired, updatedAt = :now",
+                ConditionExpression: "#s = :claimed AND claimExpiresAt <= :t",
+                ExpressionAttributeNames: { "#s": "status" },
+                ExpressionAttributeValues: {
+                    ":expired": CLAIM_STATUS.EXPIRED,
+                    ":claimed": CLAIM_STATUS.CLAIMED,
+                    ":t": Date.now(),
+                    ":now": now,
+                },
+            },
+        },
+        // 1: bundle, reserved -> available
+        {
+            Update: {
+                TableName: Bundle.tableName,
+                Key: { bundleId },
+                UpdateExpression: "SET reserved = reserved - :q, available = available + :q, updatedAt = :now",
+                ConditionExpression: "reserved >= :q",
+                ExpressionAttributeValues: { ":q": qty, ":now": now },
+            },
+        },
+        // 2: need, give the room back
+        {
+            Update: {
+                TableName: Need.tableName,
+                Key: { needId },
+                UpdateExpression: "SET qtyCommitted = qtyCommitted - :q, updatedAt = :now",
+                ConditionExpression: "qtyCommitted >= :q",
+                ExpressionAttributeValues: { ":q": qty, ":now": now },
+            },
+        },
+        // 3: volunteer, one less active claim
+        {
+            Update: {
+                TableName: User.tableName,
+                Key: { userId: volunteerId },
+                UpdateExpression: "SET activeClaims = activeClaims - :one, updatedAt = :now",
+                ConditionExpression: "activeClaims >= :one",
+                ExpressionAttributeValues: { ":one": 1, ":now": now },
+            },
+        },
+        // 4: the ledger row
+        await movement.toTxPut(),
+    ];
+
+    await runTransaction(items, async (failed) => {
+        if (failed === 0) return new apiError(409, "Claim was picked up or cancelled first", "CLAIM_NOT_ACTIVE");
+    });
+
+    await syncNeed(needId);
+
+    const updated = await Claim.findById(claimId);
+    await notifyClaimReleased(updated);
+    return updated;
 };
 
-// TODO: CLAIMED -> PICKED_UP. reserved -> inTransit (counted), shortfall reserved -> adjusted. Delete the timer.
+// CLAIMED -> PICKED_UP: reserved -> inTransit. If the shelf had fewer, the rest goes to adjusted.
 const pickup = async (volunteerId, claimId, counted) => {
-    throw new apiError(501, "Not implemented yet: pickup", "NOT_IMPLEMENTED");
+    const claimDoc = await getOwnClaim(claimId, volunteerId);
+    if (claimDoc.status !== CLAIM_STATUS.CLAIMED) throw notActive(claimDoc);
+    if (counted < 1) throw new apiError(400, "Nothing picked up? Cancel the claim instead", "BAD_REQUEST");
+    if (counted > claimDoc.qty) throw new apiError(400, `You claimed ${claimDoc.qty}, not ${counted}`, "BAD_REQUEST");
+
+    const short = claimDoc.qty - counted;
+
+    const items = [
+        // 0: the claim
+        claimItem(claimDoc, CLAIM_STATUS.CLAIMED, {
+            set: { status: CLAIM_STATUS.PICKED_UP, qty: counted, pickedUpAt: nowIso() },
+            conditions: ["qty = :q"],
+            values: { ":q": claimDoc.qty },
+        }),
+        // 1: bundle
+        updateItem(Bundle, { bundleId: claimDoc.bundleId }, {
+            change: { reserved: -claimDoc.qty, inTransit: counted, adjusted: short },
+        }),
+        // 2: ledger, picked up
+        await new StockMovement({
+            bundleId: claimDoc.bundleId,
+            from: "reserved",
+            to: "inTransit",
+            qty: counted,
+            claimId,
+            needId: claimDoc.needId,
+            actorId: volunteerId,
+            reason: MOVE_REASONS.PICKUP,
+        }).toTxPut(),
+    ];
+
+    if (short > 0) {
+        items.push(
+            // 3: need gets the missing items back as room
+            updateItem(Need, { needId: claimDoc.needId }, { change: { qtyCommitted: -short } }),
+            // 4: ledger, count fix
+            await new StockMovement({
+                bundleId: claimDoc.bundleId,
+                from: "reserved",
+                to: "adjusted",
+                qty: short,
+                claimId,
+                needId: claimDoc.needId,
+                actorId: volunteerId,
+                reason: MOVE_REASONS.COUNT_AT_PICKUP,
+            }).toTxPut()
+        );
+    }
+
+    await runTransaction(items, async (failed) => {
+        if (failed === 0) return notActive(await Claim.findById(claimId));
+    });
+
+    await cancelClaimExpiry(claimDoc.scheduleName);
+    if (short > 0) await syncNeed(claimDoc.needId);
+
+    const updated = await Claim.findById(claimId);
+    await notifyPickedUp(updated);
+    return updated;
 };
 
-// TODO: PICKED_UP -> DELIVERED IF code matches. inTransit -> delivered. 5 wrong codes = locked.
+// PICKED_UP -> DELIVERED when the shelter's code matches: inTransit -> delivered
 const deliver = async (volunteerId, claimId, code) => {
-    throw new apiError(501, "Not implemented yet: deliver", "NOT_IMPLEMENTED");
+    const claimDoc = await getOwnClaim(claimId, volunteerId);
+    if (claimDoc.status !== CLAIM_STATUS.PICKED_UP) throw notActive(claimDoc);
+    if (claimDoc.pendingChange) {
+        throw new apiError(409, "The shelter changed its need. Choose reroute or return first", "CHANGE_PENDING");
+    }
+
+    const need = await Need.findById(claimDoc.needId);
+    if (need.codeAttempts >= LIMITS.HANDOFF_ATTEMPTS) {
+        throw new apiError(409, "Too many wrong codes. Ask the shelter to confirm", "CODE_LOCKED");
+    }
+    if (code !== need.handoffCode) {
+        await ddb.send(
+            new UpdateCommand({
+                TableName: Need.tableName,
+                Key: { needId: need.needId },
+                UpdateExpression: "ADD codeAttempts :one",
+                ExpressionAttributeValues: { ":one": 1 },
+            })
+        );
+        const attemptsLeft = LIMITS.HANDOFF_ATTEMPTS - need.codeAttempts - 1;
+        throw new apiError(409, `Wrong code, ${attemptsLeft} tries left`, "WRONG_CODE", [{ attemptsLeft }]);
+    }
+
+    const items = [
+        // 0: the claim
+        claimItem(claimDoc, CLAIM_STATUS.PICKED_UP, {
+            set: { status: CLAIM_STATUS.DELIVERED, deliveredAt: nowIso() },
+            conditions: ["attribute_not_exists(pendingChange)"],
+        }),
+        // 1: bundle
+        updateItem(Bundle, { bundleId: claimDoc.bundleId }, { change: { inTransit: -claimDoc.qty, delivered: claimDoc.qty } }),
+        // 2: need
+        updateItem(Need, { needId: claimDoc.needId }, { change: { qtyCommitted: -claimDoc.qty, qtyDelivered: claimDoc.qty } }),
+        // 3: volunteer
+        updateItem(User, { userId: volunteerId }, { change: { activeClaims: -1 } }),
+        // 4: ledger
+        await new StockMovement({
+            bundleId: claimDoc.bundleId,
+            from: "inTransit",
+            to: "delivered",
+            qty: claimDoc.qty,
+            claimId,
+            needId: claimDoc.needId,
+            actorId: volunteerId,
+            reason: MOVE_REASONS.DELIVER,
+        }).toTxPut(),
+    ];
+
+    await runTransaction(items, async (failed) => {
+        if (failed === 0) {
+            const fresh = await Claim.findById(claimId);
+            if (fresh.pendingChange) {
+                return new apiError(409, "The shelter changed its need. Choose reroute or return first", "CHANGE_PENDING");
+            }
+            return notActive(fresh);
+        }
+    });
+
+    await syncNeed(claimDoc.needId);
+
+    const updated = await Claim.findById(claimId);
+    await notifyDelivered(updated);
+    return updated;
 };
 
-// TODO: raise = more room. Lower or cancel = shrink CLAIMED claims newest first,
-// then set pendingChange on PICKED_UP claims (WF7)
+// Nearest other open need for the same item with room for `qty`
+const findRerouteTarget = async (need, qty) => {
+    const options = await Need.findOpenByItem(need.itemKey);
+    return options
+        .filter((option) => option.needId !== need.needId && option.qtyOpen >= qty)
+        .sort((a, b) => roadKm(need, a) - roadKm(need, b))[0];
+};
+
+// Raise: more room. Lower or cancel: shrink claims not picked up yet (newest first),
+// then ask volunteers already on the road to reroute or return the rest.
 const changeNeed = async (shelterId, needId, { qty, urgency, cancel = false }) => {
-    throw new apiError(501, "Not implemented yet: changeNeed", "NOT_IMPLEMENTED");
+    const need = await Need.findById(needId);
+    if (!need || need.shelterId !== shelterId) throw new apiError(404, "Need not found", "NOT_FOUND");
+    if ([NEED_STATUS.CANCELLED, NEED_STATUS.FULFILLED].includes(need.status)) {
+        throw new apiError(409, `Need is ${need.status}`, "NEED_CLOSED");
+    }
+
+    const newQty = cancel ? need.qtyDelivered : (qty ?? need.qtyNeeded);
+    if (newQty < need.qtyDelivered) {
+        throw new apiError(400, `${need.qtyDelivered} already delivered, cannot go lower`, "BAD_REQUEST");
+    }
+
+    const cut = Math.max(0, need.qtyCommitted + need.qtyDelivered - newQty);
+    const set = {
+        qtyNeeded: newQty,
+        ...(urgency && { urgency }),
+        ...(cancel && { status: NEED_STATUS.CANCELLED }),
+        ...(cut > 0 && { qtyOpen: 0 }),
+    };
+
+    // Step 1: the new numbers, only if nobody changed the need meanwhile. While cutting, qtyOpen stays 0.
+    try {
+        await ddb.send(
+            new TransactWriteCommand({
+                TransactItems: [
+                    updateItem(Need, { needId }, {
+                        set,
+                        change: { version: 1 },
+                        conditions: ["version = :v"],
+                        values: { ":v": need.version },
+                    }),
+                ],
+            })
+        );
+    } catch (error) {
+        if (isTxCancelled(error)) throw new apiError(409, "This need just changed, reload and try again", "BUSY");
+        throw error;
+    }
+
+    let left = cut;
+
+    // Step 2: claims not picked up yet, newest first: give the stock back to the shelf
+    const claims = await Claim.find({ needId }, { sort: "desc" });
+
+    for (const claimDoc of claims.filter((c) => c.status === CLAIM_STATUS.CLAIMED)) {
+        if (left <= 0) break;
+        const take = Math.min(claimDoc.qty, left);
+        const whole = take === claimDoc.qty;
+
+        const items = [
+            claimItem(claimDoc, CLAIM_STATUS.CLAIMED, {
+                set: whole ? { status: CLAIM_STATUS.CANCELLED } : { qty: claimDoc.qty - take },
+                conditions: ["qty = :q"],
+                values: { ":q": claimDoc.qty },
+            }),
+            updateItem(Bundle, { bundleId: claimDoc.bundleId }, { change: { reserved: -take, available: take } }),
+            updateItem(Need, { needId }, { change: { qtyCommitted: -take } }),
+            await new StockMovement({
+                bundleId: claimDoc.bundleId,
+                from: "reserved",
+                to: "available",
+                qty: take,
+                claimId: claimDoc.claimId,
+                needId,
+                actorId: shelterId,
+                reason: MOVE_REASONS.NEED_LOWERED,
+            }).toTxPut(),
+        ];
+        if (whole) items.push(updateItem(User, { userId: claimDoc.volunteerId }, { change: { activeClaims: -1 } }));
+
+        try {
+            await runTransaction(items, async () => null);
+        } catch (error) {
+            console.error("Could not shrink claim, it probably changed:", claimDoc.claimId, error?.name);
+            continue;
+        }
+
+        if (whole) await cancelClaimExpiry(claimDoc.scheduleName);
+        left -= take;
+        await notifyClaimReleased({ ...claimDoc, qty: whole ? claimDoc.qty : claimDoc.qty - take, status: whole ? CLAIM_STATUS.CANCELLED : claimDoc.status });
+    }
+
+    // Step 3: claims already on the road: ask the volunteer what to do with the extra
+    for (const claimDoc of claims.filter((c) => c.status === CLAIM_STATUS.PICKED_UP)) {
+        if (left <= 0) break;
+        const alreadyAsked = claimDoc.pendingChange?.surplus || 0;
+        const surplus = Math.min(claimDoc.qty, alreadyAsked + left);
+        if (surplus === alreadyAsked) continue;
+
+        const target = await findRerouteTarget(need, surplus);
+        const pendingChange = { dropHere: claimDoc.qty - surplus, surplus, suggestedNeedId: target?.needId || null };
+
+        try {
+            await runTransaction([claimItem(claimDoc, CLAIM_STATUS.PICKED_UP, { set: { pendingChange } })], async () => null);
+        } catch (error) {
+            console.error("Could not ask for reroute, claim changed:", claimDoc.claimId, error?.name);
+            continue;
+        }
+
+        left -= surplus - alreadyAsked;
+        await notifyNeedChanged({ ...claimDoc, pendingChange });
+    }
+
+    const updated = await syncNeed(needId);
+    if (cut === 0 && newQty > need.qtyNeeded) await notifyNewNeed(updated);
+    else await notifyBoardChanged({ needId });
+    return updated;
 };
 
-// TODO: reroute = child claim to targetNeedId, return = child claim RETURNING (WF7)
+// The volunteer answers the shelter's change: reroute the extra to another shelter, or bring it back
 const resolveChange = async (volunteerId, claimId, choice, targetNeedId) => {
-    throw new apiError(501, "Not implemented yet: resolveChange", "NOT_IMPLEMENTED");
+    const claimDoc = await getOwnClaim(claimId, volunteerId);
+    if (claimDoc.status !== CLAIM_STATUS.PICKED_UP || !claimDoc.pendingChange) throw notActive(claimDoc);
+
+    const { surplus } = claimDoc.pendingChange;
+    const dropHere = claimDoc.qty - surplus;
+    const wholeLoad = dropHere === 0;
+
+    let target = null;
+    if (choice === "reroute") {
+        target = await Need.findById(targetNeedId);
+        if (!target || target.itemKey !== (await Bundle.findById(claimDoc.bundleId)).itemKey) {
+            throw new apiError(400, "That shelter needs a different item", "ITEM_MISMATCH");
+        }
+    }
+
+    const items = [];
+
+    // 0: the claim on the road. Whole load: it changes destination. Part: it keeps dropHere.
+    if (wholeLoad) {
+        items.push(
+            claimItem(claimDoc, CLAIM_STATUS.PICKED_UP, {
+                set: target
+                    ? { needId: target.needId, shelterId: target.shelterId }
+                    : { status: CLAIM_STATUS.RETURNING },
+                remove: ["pendingChange"],
+                conditions: ["qty = :q"],
+                values: { ":q": claimDoc.qty },
+            })
+        );
+    } else {
+        items.push(
+            claimItem(claimDoc, CLAIM_STATUS.PICKED_UP, {
+                set: { qty: dropHere },
+                remove: ["pendingChange"],
+                conditions: ["qty = :q"],
+                values: { ":q": claimDoc.qty },
+            })
+        );
+    }
+
+    // 1: the old need lets go of the extra
+    items.push(updateItem(Need, { needId: claimDoc.needId }, { change: { qtyCommitted: -surplus } }));
+
+    // 2: the new need takes it (reroute only)
+    if (target) {
+        items.push(
+            updateItem(Need, { needId: target.needId }, {
+                change: { qtyCommitted: surplus, qtyOpen: -surplus },
+                conditions: ["#ns = :open"],
+                names: { "#ns": "status" },
+                values: { ":open": NEED_STATUS.OPEN },
+            })
+        );
+    }
+
+    // A separate trip for the extra, unless the whole load moved
+    let child = null;
+    if (!wholeLoad) {
+        child = new Claim({
+            bundleId: claimDoc.bundleId,
+            needId: target ? target.needId : claimDoc.needId,
+            volunteerId,
+            providerId: claimDoc.providerId,
+            shelterId: target ? target.shelterId : claimDoc.shelterId,
+            qty: surplus,
+            status: target ? CLAIM_STATUS.PICKED_UP : CLAIM_STATUS.RETURNING,
+            pickedUpAt: claimDoc.pickedUpAt,
+            parentClaimId: claimId,
+        });
+        items.push(await child.toTxPut());
+        items.push(updateItem(User, { userId: volunteerId }, { change: { activeClaims: 1 } }));
+    }
+
+    if (target) {
+        items.push(
+            await new StockMovement({
+                bundleId: claimDoc.bundleId,
+                from: "inTransit",
+                to: "inTransit",
+                qty: surplus,
+                claimId: child?.claimId || claimId,
+                needId: claimDoc.needId,
+                toNeedId: target.needId,
+                actorId: volunteerId,
+                reason: MOVE_REASONS.REROUTE,
+            }).toTxPut()
+        );
+    }
+
+    await runTransaction(items, async (failed) => {
+        if (failed === 0) return notActive(await Claim.findById(claimId));
+        if (target && failed === 2) {
+            const fresh = await Need.findById(target.needId);
+            const roomNow = fresh?.status === NEED_STATUS.OPEN ? fresh.qtyOpen : 0;
+            return new apiError(409, `That shelter only needs ${roomNow} more`, "NEED_FULL", [{ roomNow }]);
+        }
+    });
+
+    await syncNeed(claimDoc.needId);
+    if (target) await syncNeed(target.needId);
+
+    const updated = await Claim.findById(claimId);
+    const moved = child || updated;
+    if (target) await notifyRerouted(moved);
+    else await notifyReturnComing(moved);
+
+    return { claim: updated, child };
 };
 
-// TODO: RETURNING -> RETURNED. inTransit -> available
+// RETURNING -> RETURNED: the extra is back on the shelf
 const confirmReturn = async (providerId, claimId) => {
-    throw new apiError(501, "Not implemented yet: confirmReturn", "NOT_IMPLEMENTED");
+    const claimDoc = await getOwnClaim(claimId, providerId, "providerId");
+    if (claimDoc.status !== CLAIM_STATUS.RETURNING) throw notActive(claimDoc);
+
+    const items = [
+        claimItem(claimDoc, CLAIM_STATUS.RETURNING, { set: { status: CLAIM_STATUS.RETURNED } }),
+        updateItem(Bundle, { bundleId: claimDoc.bundleId }, { change: { inTransit: -claimDoc.qty, available: claimDoc.qty } }),
+        updateItem(User, { userId: claimDoc.volunteerId }, { change: { activeClaims: -1 } }),
+        await new StockMovement({
+            bundleId: claimDoc.bundleId,
+            from: "inTransit",
+            to: "available",
+            qty: claimDoc.qty,
+            claimId,
+            actorId: providerId,
+            reason: MOVE_REASONS.RETURN,
+        }).toTxPut(),
+    ];
+
+    await runTransaction(items, async (failed) => {
+        if (failed === 0) return notActive(await Claim.findById(claimId));
+    });
+
+    const updated = await Claim.findById(claimId);
+    await notifyNewStock(await Bundle.findById(claimDoc.bundleId));
+    return updated;
 };
 
-// TODO: available -> adjusted with a reason. Fails if available < qty.
+// Shelf has fewer than the app says: available -> adjusted, with a reason
 const adjustStock = async (providerId, bundleId, qty, reason) => {
-    throw new apiError(501, "Not implemented yet: adjustStock", "NOT_IMPLEMENTED");
+    const bundle = await Bundle.findById(bundleId);
+    if (!bundle || bundle.providerId !== providerId) throw new apiError(404, "Bundle not found", "NOT_FOUND");
+
+    const items = [
+        updateItem(Bundle, { bundleId }, { change: { available: -qty, adjusted: qty } }),
+        await new StockMovement({
+            bundleId,
+            from: "available",
+            to: "adjusted",
+            qty,
+            actorId: providerId,
+            reason: MOVE_REASONS.ADJUST,
+            note: reason,
+        }).toTxPut(),
+    ];
+
+    await runTransaction(items, async (failed) => {
+        if (failed === 0) {
+            const availableNow = (await Bundle.findById(bundleId))?.available ?? 0;
+            return new apiError(409, `Only ${availableNow} free on the shelf`, "STOCK_SHORT", [{ availableNow }]);
+        }
+    });
+
+    await notifyBoardChanged({ bundleId });
+    return Bundle.findById(bundleId);
 };
 
 export {
