@@ -1,7 +1,7 @@
 // Same idea as BookHub's SocketContext, but with the browser's native WebSocket
 // (API Gateway WebSocket API; Socket.IO cannot run on Lambda).
 // Server messages: {type:"board.changed"} {type:"notification"} {type:"claim.updated"} {type:"location"}
-import { createContext, useContext, useEffect, useRef, useState } from "react";
+import { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
 import { fetchAuthSession } from "aws-amplify/auth";
 import conf from "../conf/conf.js";
 
@@ -43,10 +43,10 @@ export function SocketProvider({ enabled, children }) {
   }, [enabled]);
 
   // subscribe(fn) returns an unsubscribe function
-  const subscribe = (fn) => {
+  const subscribe = useCallback((fn) => {
     listeners.current.add(fn);
     return () => listeners.current.delete(fn);
-  };
+  }, []);
 
   return <SocketContext.Provider value={{ online, subscribe }}>{children}</SocketContext.Provider>;
 }

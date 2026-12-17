@@ -232,6 +232,12 @@ Fields with no value may be missing instead of `null`. Treat both the same.
 | `GET /board?lat=23.17&lng=79.94` | All roles. `lat/lng` optional (volunteer's position). **200** `data`: `{ "needs": [Need public], "bundles": [Bundle], "suggestions": [Suggestion] }`. `suggestions` is empty for providers and shelters. Sorted: urgency, oldest need, shortest trip |
 | `GET /integrity` | All roles. **200** `data`: `{ "ok": true, "bundles": 4, "broken": [], "mismatches": [], "totals": { "total", "available", "reserved", "inTransit", "delivered", "adjusted" } }`. `broken`: bundles whose buckets don't add up. `mismatches`: bundles or needs that disagree with their claims |
 
+### Places
+
+| Call | Notes |
+| --- | --- |
+| `GET /places` | All roles. **200** `data`: `[{ "userId", "role", "name", "lat", "lng" }]` for every provider and shelter. Use it to show names instead of `providerId` / `shelterId` |
+
 ### Bundles (provider only)
 
 | | |
@@ -256,7 +262,7 @@ Fields with no value may be missing instead of `null`. Treat both the same.
 
 | | |
 |---|---|
-| `GET /claims/mine` | Volunteer. **200** `data`: `[Claim]`, newest first |
+| `GET /claims/mine` | Volunteer. **200** `data`: `[Claim]`, newest first, each with the bundle's `itemType` and `category` added |
 | `POST /claims` | Volunteer. Body `{ "bundleId", "needId", "qty": 8 }`. **201** `data`: Claim (`CLAIMED`). **409** `STOCK_SHORT` / `NEED_FULL` / `CLAIM_LIMIT` |
 | `POST /claims/:claimId/cancel` | Volunteer. **200** `data`: Claim (`CANCELLED`). **409** `CLAIM_NOT_ACTIVE` |
 | `POST /claims/:claimId/pickup` | Volunteer. Body `{ "counted": 8 }`, between 1 and the claimed qty (lower if the shelf was short). **200** `data`: Claim (`PICKED_UP`, `qty` = counted) |

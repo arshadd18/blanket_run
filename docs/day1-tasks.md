@@ -49,7 +49,7 @@ You have not used AWS before: `docs/setup.md` Parts 3 and 4 are written step by 
 
 ## Frontend A: sign-up and the volunteer side
 
-Run with `VITE_USE_MOCKS=true` and `VITE_DEV_USER=vol_1:volunteer` (Part 2 of setup).
+Run with `VITE_USE_MOCKS=true` and pick Arjun on the login page (Part 2 of setup).
 
 ### 1. Sign up / log in page (`/login`)
 
@@ -85,7 +85,7 @@ Run with `VITE_USE_MOCKS=true` and `VITE_DEV_USER=vol_1:volunteer` (Part 2 of se
 
 ## Frontend B: shelter, provider, map, bell
 
-Run with `VITE_USE_MOCKS=true`; switch `VITE_DEV_USER` between `shel_1:shelter` and `prov_1:provider`.
+Run with `VITE_USE_MOCKS=true`; pick Hope Night Shelter or Napier Town on the login page.
 
 ### 1. Map component (`components/map/MapView.jsx`), used by every page
 

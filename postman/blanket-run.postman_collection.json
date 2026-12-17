@@ -105,6 +105,36 @@
               }
             }
           ]
+        },
+        {
+          "name": "Places (names of providers and shelters)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "x-dev-user",
+                "value": "{{volunteer}}",
+                "description": "Local only. On AWS remove this and use Authorization: Bearer {{idToken}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/places",
+            "description": ""
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('ok', () => pm.expect(pm.response.json().success).to.eql(true));"
+                ]
+              }
+            }
+          ]
         }
       ]
     },

@@ -112,15 +112,14 @@ npm run dev
 
 ```bash
 VITE_USE_MOCKS=true
-VITE_DEV_USER=vol_1:volunteer
 ```
 
 - With `VITE_USE_MOCKS=true`, every API call is answered by `src/mocks/` with the exact shapes of `docs/api.md`, including errors (try claiming more than is free, or a wrong handoff code). Data resets when you reload.
-- Change `VITE_DEV_USER` to `shel_1:shelter` or `prov_1:provider` and restart `npm run dev` to see the other roles.
+- The login page shows a demo picker (Arjun, Riya, Hope Night Shelter, St. Mary's, Napier Town). Pick one; use another browser tab or a private window to be a second person at the same time, e.g. two volunteers racing for one bundle.
 - Always call the API through `src/services/index.js` (`claimService.create(...)` etc.), never with `fetch` in a page. Then switching from mocks to the real backend is just `.env.local`.
 - Errors: `catch (err) { err.api.code, err.api.message, err.api.errors }`.
 
-Switch to the real local backend: `VITE_USE_MOCKS=false`, keep `VITE_DEV_USER`, `VITE_API_URL=http://localhost:4000/api/v1`.
+Switch to the real local backend: `VITE_USE_MOCKS=false`, `VITE_API_URL=http://localhost:4000/api/v1`. The demo picker still works; it sends the `x-dev-user` header for you. Once `VITE_USER_POOL_ID` is set, the login page becomes real Cognito sign up and sign in.
 
 ---
 
@@ -232,7 +231,7 @@ The token lasts 1 hour. Do the same with `custom:role` = `shelter` and `provider
 
 1. Console, **AWS Amplify**, **Create new app**, **GitHub**, authorize, pick the repo and branch `main`.
 2. Tick **My app is a monorepo** and set the app root to `frontend`. Amplify detects Vite (build `npm run build`, output `dist`).
-3. **Advanced settings**, Environment variables: `VITE_USE_MOCKS=false`, `VITE_API_URL`, `VITE_WS_URL`, `VITE_USER_POOL_ID`, `VITE_USER_POOL_CLIENT_ID` (from 3.5). Do **not** set `VITE_DEV_USER` here.
+3. **Advanced settings**, Environment variables: `VITE_USE_MOCKS=false`, `VITE_API_URL`, `VITE_WS_URL`, `VITE_USER_POOL_ID`, `VITE_USER_POOL_CLIENT_ID` (from 3.5).
 4. Save and deploy. You get a `https://main.xxxx.amplifyapp.com` URL. Every push to `main` rebuilds it.
 5. So page refreshes on `/volunteer` etc. work: app, **Hosting**, **Rewrites and redirects**, Manage, add:
    source `</^[^.]+$|\.(?!(css|gif|ico|jpg|js|png|txt|svg|woff|woff2|ttf|map|json|webp)$)([^.]+$)/>`, target `/index.html`, type `200 (Rewrite)`.
