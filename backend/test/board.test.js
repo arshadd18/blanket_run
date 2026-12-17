@@ -22,7 +22,7 @@ test("matches the same item only and suggests min(available, open)", async () =>
     const empty = await bundle("b3", "blanket", 5, 23.17, 79.94);
     empty.available = 0;
 
-    const suggestions = buildSuggestions(
+    const suggestions = await buildSuggestions(
         [await need("n1", 20, "LOW", "2026-12-17T10:00:00Z")],
         [await bundle("b1", "blanket", 30, 23.17, 79.94), await bundle("b2", "jacket", 50, 23.17, 79.94), empty]
     );
@@ -42,7 +42,7 @@ test("ranks by urgency, then need age, then distance", async () => {
     const near = await bundle("near", "blanket", 10, 23.181, 79.951);
     const far = await bundle("far", "blanket", 10, 23.3, 80.1);
 
-    const order = buildSuggestions(needs, [far, near]).map((s) => `${s.need.needId}/${s.bundle.bundleId}`);
+    const order = (await buildSuggestions(needs, [far, near])).map((s) => `${s.need.needId}/${s.bundle.bundleId}`);
 
     assert.deepEqual(order, [
         "old-urgent/near",
