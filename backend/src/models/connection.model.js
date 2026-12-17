@@ -36,4 +36,8 @@ connectionSchema.statics.isOnline = async function (userId) {
     return (await this.find({ userId })).length > 0;
 };
 
+connectionSchema.statics.findAll = async function () {
+    return this.find({});
+};
+
 export const Connection = model("Connections", connectionSchema);
