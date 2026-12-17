@@ -6,16 +6,16 @@ AWS Winter Hacks, Dec 17-20, 2026. Full design: the team's design doc (v3). Data
 
 ## Stack
 
-| Part | Tech |
-|---|---|
-| Frontend | React + Vite + Tailwind, Leaflet, Redux Toolkit, Amplify Auth library, hosted on **Amplify Hosting** |
-| REST API | **API Gateway HTTP API** (Cognito JWT authorizer) -> one **Lambda** running **Express** (serverless-http) |
-| Live push | **API Gateway WebSocket API** + `$connect` / `$disconnect` Lambdas |
-| Data | **DynamoDB**, 7 tables |
-| Auth | **Cognito** user pool, groups provider / shelter / volunteer |
-| Timers | **EventBridge Scheduler** (claim expiry) |
-| Email | Nodemailer + **Amazon SES** |
-| Deploy | Serverless Framework v3 + GitHub Actions |
+| Part      | Tech                                                                                                      |
+| --------- | --------------------------------------------------------------------------------------------------------- |
+| Frontend  | React + Vite + Tailwind, Leaflet, Redux Toolkit, Amplify Auth library, hosted on **Amplify Hosting**      |
+| REST API  | **API Gateway HTTP API** (Cognito JWT authorizer) -> one **Lambda** running **Express** (serverless-http) |
+| Live push | **API Gateway WebSocket API** + `$connect` / `$disconnect` Lambdas                                        |
+| Data      | **DynamoDB**, 7 tables                                                                                    |
+| Auth      | **Cognito** user pool, groups provider / shelter / volunteer                                              |
+| Timers    | **EventBridge Scheduler** (claim expiry)                                                                  |
+| Email     | Nodemailer + **Amazon SES**                                                                               |
+| Deploy    | Serverless Framework v3 + GitHub Actions                                                                  |
 
 ## Folder structure
 
@@ -68,12 +68,12 @@ blanket-run/
 
 ## Who owns what
 
-| Person | Owns |
-|---|---|
-| GK | `models/`, `utils/dynamoModel.js`, `services/stock.service.js`, `scripts/race.js`, `docs/` |
-| Backend engineer | `serverless.yml`, `resources/`, `functions/`, `middlewares/auth`, `services/notify` + `location`, `utils/ws|mailer|scheduler`, CI |
-| ML teammate | `services/board.service.js`, `utils/geo.js`, `scripts/seed.js`, integrity + impact numbers |
-| Fourth teammate | everything in `frontend/`, demo script, video |
+| Person           | Owns                                                                                                        |
+| ---------------- | ----------------------------------------------------------------------------------------------------------- | ------ | -------------- |
+| GK               | `models/`, `utils/dynamoModel.js`, `services/stock.service.js`, `scripts/race.js`, `docs/`                  |
+| Backend engineer | `serverless.yml`, `resources/`, `functions/`, `middlewares/auth`, `services/notify` + `location`, `utils/ws | mailer | scheduler`, CI |
+| ML teammate      | `services/board.service.js`, `utils/geo.js`, `scripts/seed.js`, integrity + impact numbers                  |
+| Fourth teammate  | everything in `frontend/`, demo script, video                                                               |
 
 ## Run locally
 
@@ -107,11 +107,11 @@ Copy the outputs (`UserPoolId`, `UserPoolClientId`, `WebSocketUrl`, HTTP API URL
 
 ## Status
 
-| Area | State |
-|---|---|
-| Structure, config, utils, middlewares, routes, controllers | Done |
-| Schema: 7 tables, models, generated CloudFormation, local table script | Done |
-| `addStock`, `postNeed`, board matching, integrity, notifications list | Done |
+| Area                                                                                                                      | State                         |
+| ------------------------------------------------------------------------------------------------------------------------- | ----------------------------- |
+| Structure, config, utils, middlewares, routes, controllers                                                                | Done                          |
+| Schema: 7 tables, models, generated CloudFormation, local table script                                                    | Done                          |
+| `addStock`, `postNeed`, board matching, integrity, notifications list                                                     | Done                          |
 | `claim`, `cancelClaim`, `expireClaim`, `pickup`, `deliver`, `updateNeed`, `resolveChange`, `confirmReturn`, `adjustStock` | TODO (return 501 until built) |
-| Seed script, WebSocket board pushes, live trip pushes | TODO |
-| Frontend pages | TODO |
+| Seed script, WebSocket board pushes, live trip pushes                                                                     | TODO                          |
+| Frontend pages                                                                                                            | TODO                          |
