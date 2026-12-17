@@ -14,6 +14,7 @@ import claimRouter from "./routes/claim.route.js";
 import notificationRouter from "./routes/notification.route.js";
 import placeRouter from "./routes/place.route.js";
 import demoRouter from "./routes/demo.route.js";
+import authRouter from "./routes/auth.route.js";
 
 const app = express();
 
@@ -26,6 +27,9 @@ if (IS_LOCAL) app.use(morgan("dev"));
 app.get("/health", (req, res) => {
     res.json({ status: "ok" });
 });
+
+// Local testing only: register / login and get a token. On AWS, Cognito does this.
+if (IS_LOCAL) app.use("/api/v1/auth", authRouter);
 
 app.use("/api/v1", verifyUser);
 app.use("/api/v1/me", userRouter);

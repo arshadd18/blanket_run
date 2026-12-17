@@ -282,6 +282,16 @@ npx serverless remove --stage dev
 
 Then in the console: delete the Amplify app, the SES identities, and the IAM user `blanket-run-deployer` (or at least its access key).
 
+## Logging in while testing the backend
+
+Locally there are three ways, use whichever you like:
+
+1. `x-dev-user: vol_1:volunteer` header (fastest, no login).
+2. `POST /api/v1/auth/login` with `{ "userId": "vol_1" }` or `{ "email": "..." }` → copy `data.token` and send `Authorization: Bearer <token>`. New users: `POST /api/v1/auth/register`. In Postman, the **0. Login** folder saves the token for you.
+3. A real Cognito id token (same as AWS).
+
+These login routes exist only with `IS_LOCAL=true`. We use a Bearer header rather than cookies because on AWS the app and the API are on different domains and API Gateway checks the `Authorization` header before Express runs.
+
 ## Postman
 
 The collection lives in the repo, so nobody needs a paid Postman plan.

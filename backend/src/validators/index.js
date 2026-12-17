@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { ITEM_TYPES, CATEGORIES, URGENCY } from "../constants.js";
+import { ITEM_TYPES, CATEGORIES, URGENCY, ROLES } from "../constants.js";
 
 const qty = z.number().int().positive().max(10_000);
 const lat = z.number().min(-90).max(90);
@@ -52,6 +52,25 @@ const schemas = {
     notificationQuery: z.object({
         unread: z.enum(["1", "0", "true", "false"]).optional().transform(value => value === "1" || value === "true"),
     }),
+
+    register: z
+        .object({
+            name: z.string().trim().min(2).max(80),
+            email: z.string().trim().email(),
+            role: z.enum(Object.values(ROLES)),
+            phone: z.string().trim().max(20).optional(),
+            lat: z.number().min(-90).max(90).optional(),
+            lng: z.number().min(-180).max(180).optional(),
+        })
+        .strict(),
+
+    login: z
+        .object({
+            email: z.string().trim().email().optional(),
+            userId: z.string().trim().min(1).optional(),
+        })
+        .strict()
+        .refine((body) => body.email || body.userId, { message: "Send email or userId" }),
 
     raceTest: z
         .object({

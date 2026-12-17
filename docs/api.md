@@ -232,6 +232,16 @@ Fields with no value may be missing instead of `null`. Treat both the same.
 | `GET /board?lat=23.17&lng=79.94` | All roles. `lat/lng` optional (volunteer's position). **200** `data`: `{ "needs": [Need public], "bundles": [Bundle], "suggestions": [Suggestion] }`. `suggestions` is empty for providers and shelters. Sorted: urgency, oldest need, shortest trip |
 | `GET /integrity` | All roles. **200** `data`: `{ "ok": true, "bundles": 4, "broken": [], "mismatches": [], "totals": { "total", "available", "reserved", "inTransit", "delivered", "adjusted" } }`. `broken`: bundles whose buckets don't add up. `mismatches`: bundles or needs that disagree with their claims |
 
+### Login (local only)
+
+Only mounted when `IS_LOCAL=true`. On AWS these return 404 and Cognito does sign up and log in.
+Send the token back as `Authorization: Bearer <token>` (valid 7 days). `x-dev-user` still works too.
+
+| Call | Notes |
+| --- | --- |
+| `POST /auth/register` | No auth. Body `{ "name", "email", "role": "volunteer" \| "shelter" \| "provider", "lat"?, "lng"?, "phone"? }`. **201** `data`: `{ user, token }`. **409** `EMAIL_TAKEN` |
+| `POST /auth/login` | No auth, no password (local only). Body `{ "email" }` or `{ "userId": "vol_1" }` for seed users. **200** `data`: `{ user, token }`. **404** `USER_NOT_FOUND` |
+
 ### Places
 
 | Call | Notes |

@@ -2,6 +2,7 @@ import { CognitoJwtVerifier } from "aws-jwt-verify";
 import { asyncHandler } from "../utils/asyncHandler.js";
 import { apiError } from "../utils/apiError.js";
 import { COGNITO, IS_LOCAL, ROLES } from "../constants.js";
+import { verifyDevToken } from "../utils/devToken.js";
 
 const verifier =
     COGNITO.userPoolId && COGNITO.clientId
@@ -21,7 +22,8 @@ const userFromClaims = (claims) => {
     return { userId: claims.sub, email: claims.email, name: claims.name, role };
 };
 
-// On AWS, API Gateway has already verified the token. Locally: verify it, or send x-dev-user: <userId>:<role>
+// On AWS, API Gateway has already verified the token.
+// Locally: a token from POST /auth/login, x-dev-user: <userId>:<role>, or a real Cognito token.
 const verifyUser = asyncHandler(async (req, res, next) => {
     const claims = req.event?.requestContext?.authorizer?.jwt?.claims;
 
@@ -30,6 +32,9 @@ const verifyUser = asyncHandler(async (req, res, next) => {
     } else if (IS_LOCAL && req.header("x-dev-user")) {
         const [userId, role] = req.header("x-dev-user").split(":");
         req.user = { userId, role, email: `${userId}@dev.local`, name: userId };
+    } else if (IS_LOCAL && verifyDevToken(req.header("Authorization")?.replace("Bearer ", ""))) {
+        const { userId, role, name, email } = verifyDevToken(req.header("Authorization").replace("Bearer ", ""));
+        req.user = { userId, role, name, email };
     } else {
         const token = req.header("Authorization")?.replace("Bearer ", "");
         if (!token || !verifier) throw new apiError(401, "Unauthorized request", "UNAUTHORIZED");
