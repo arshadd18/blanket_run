@@ -4,7 +4,7 @@
 //
 // Usage (local, after db:tables + db:seed and `npm run dev`):
 //   node scripts/race.js --bundle <bundleId> --need <needId> --qty 5 --n 20
-// Uses x-dev-user headers vol_1..vol_N locally; on AWS pass --token per volunteer instead.
+// Uses x-dev-user headers vol_5..vol_24 locally (created by the seed). Max --n 20.
 const arg = (k, d) => {
   const i = process.argv.indexOf(`--${k}`);
   return i > -1 ? process.argv[i + 1] : d;
@@ -23,7 +23,7 @@ const results = await Promise.all(
   Array.from({ length: n }, (_, i) =>
     fetch(`${API}/claims`, {
       method: "POST",
-      headers: { "content-type": "application/json", "x-dev-user": `vol_${i + 1}:volunteer` },
+      headers: { "content-type": "application/json", "x-dev-user": `vol_${i + 5}:volunteer` },
       body: JSON.stringify({ bundleId, needId, qty }),
     }).then(async (r) => ({ status: r.status, body: await r.json() })),
   ),

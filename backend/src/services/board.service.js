@@ -1,7 +1,8 @@
-import { URGENCY_RANK, ROLES, NEED_STATUS } from "../constants.js";
+import { URGENCY_RANK, ROLES, NEED_STATUS, CLAIM_STATUS } from "../constants.js";
 import { roadKm, etaMin, hasPoint, haversineKm, roadRoute, routeKey, cachedRoute } from "../utils/geo.js";
 import { Bundle } from "../models/bundle.model.js";
 import { Need } from "../models/need.model.js";
+import { Claim } from "../models/claim.model.js";
 
 const ROUTE_LIMIT = 3;
 
@@ -74,20 +75,49 @@ const buildBoard = async (user, at = {}) => {
     };
 };
 
+// Read-only. 1) every bundle's buckets add up to its total.
+// 2) the bundles and needs agree with the claims: reserved = CLAIMED, inTransit = PICKED_UP + RETURNING,
+//    a need's qtyCommitted = its CLAIMED + PICKED_UP claims.
 const checkIntegrity = async () => {
-    const bundles = await Bundle.find();
+    const [bundles, needs, claims] = await Promise.all([Bundle.find(), Need.find(), Claim.find()]);
 
     const broken = bundles
         .filter((bundle) => !bundle.isBalanced())
         .map((bundle) => ({ bundleId: bundle.bundleId, total: bundle.total, sum: bundle.bucketSum() }));
+
+    const sumOf = (list) => list.reduce((sum, claim) => sum + claim.qty, 0);
+    const mismatches = [];
+
+    for (const bundle of bundles) {
+        const mine = claims.filter((claim) => claim.bundleId === bundle.bundleId);
+        const reserved = sumOf(mine.filter((claim) => claim.status === CLAIM_STATUS.CLAIMED));
+        const inTransit = sumOf(
+            mine.filter((claim) => [CLAIM_STATUS.PICKED_UP, CLAIM_STATUS.RETURNING].includes(claim.status))
+        );
+        if (reserved !== bundle.reserved || inTransit !== bundle.inTransit) {
+            mismatches.push({ bundleId: bundle.bundleId, reserved: [bundle.reserved, reserved], inTransit: [bundle.inTransit, inTransit] });
+        }
+    }
+
+    for (const need of needs) {
+        const committed = sumOf(
+            claims.filter(
+                (claim) =>
+                    claim.needId === need.needId && [CLAIM_STATUS.CLAIMED, CLAIM_STATUS.PICKED_UP].includes(claim.status)
+            )
+        );
+        if (committed !== need.qtyCommitted) {
+            mismatches.push({ needId: need.needId, qtyCommitted: [need.qtyCommitted, committed] });
+        }
+    }
 
     const totals = { total: 0, available: 0, reserved: 0, inTransit: 0, delivered: 0, adjusted: 0 };
     for (const bundle of bundles) {
         for (const key of Object.keys(totals)) totals[key] += bundle[key] || 0;
     }
 
-    if (broken.length) console.error("[integrity] broken bundles", broken);
-    return { ok: broken.length === 0, bundles: bundles.length, broken, totals };
+    if (broken.length || mismatches.length) console.error("[integrity]", JSON.stringify({ broken, mismatches }));
+    return { ok: !broken.length && !mismatches.length, bundles: bundles.length, broken, mismatches, totals };
 };
 
 export { buildSuggestions, buildBoard, checkIntegrity };

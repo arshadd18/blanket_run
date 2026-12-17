@@ -15,6 +15,7 @@
     "db:seed": "node --env-file=.env scripts/seed.js",
     "gen:tables": "node scripts/genTables.js",
     "race": "node --env-file=.env scripts/race.js",
+    "flow": "node --env-file=.env scripts/flowTest.js",
     "deploy": "npm run gen:tables && serverless deploy --stage dev"
   },
   "dependencies": {

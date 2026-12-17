@@ -1,5 +1,6 @@
 import { Bundle } from "../models/bundle.model.js";
 import { StockMovement } from "../models/stockMovement.model.js";
+import { Claim } from "../models/claim.model.js";
 import { asyncHandler } from "../utils/asyncHandler.js";
 import { apiError } from "../utils/apiError.js";
 import { apiResponse } from "../utils/apiResponse.js";
@@ -41,4 +42,17 @@ const getBundleHistory = asyncHandler(async (req, res) => {
     return res.status(200).json(new apiResponse(200, { bundle, movements }, "History fetched"));
 });
 
-export { getMyBundles, addBundle, adjustBundle, getBundleHistory };
+const getBundleClaims = asyncHandler(async (req, res) => {
+    const { bundleId } = req.params;
+
+    const bundle = await Bundle.findById(bundleId);
+    if (!bundle || bundle.providerId !== req.user.userId) {
+        throw new apiError(404, "Bundle not found", "NOT_FOUND");
+    }
+
+    const claims = await Claim.find({ bundleId }, { sort: "desc" });
+
+    return res.status(200).json(new apiResponse(200, claims, "Claims fetched"));
+});
+
+export { getMyBundles, addBundle, adjustBundle, getBundleHistory, getBundleClaims };
