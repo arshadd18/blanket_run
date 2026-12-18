@@ -1,8 +1,8 @@
-﻿{
+{
   "name": "blanket-run",
   "deploy": {
     "install": "npm ci",
-    "build": "npm run build",
+    "build": "npm run build:amplify",
     "output_directory": "dist"
   },
   "spa_fallback": "/index.html"
