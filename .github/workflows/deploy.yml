@@ -5,18 +5,28 @@ name: backend
 on:
   push:
     branches: [main]
-    paths: ["backend/**", ".github/workflows/**"]
+    paths:
+      - "backend/**"
+      - ".github/workflows/**"
   pull_request:
     paths: ["backend/**", ".github/workflows/deploy.yml"]
 
 jobs:
   test:
     runs-on: ubuntu-latest
-    defaults: { run: { working-directory: backend } }
+    defaults:
+      run:
+        working-directory: backend
+
     steps:
       - uses: actions/checkout@v4
+
       - uses: actions/setup-node@v4
-        with: { node-version: 20, cache: npm, cache-dependency-path: backend/package-lock.json }
+        with:
+          node-version: 20
+          cache: npm
+          cache-dependency-path: backend/package-lock.json
+
       - run: npm ci
       - run: npm test
 
@@ -43,15 +53,26 @@ jobs:
     if: needs.aws-config.outputs.configured == 'true'
     runs-on: ubuntu-latest
     concurrency: deploy-dev
-    defaults: { run: { working-directory: backend } }
+
+    defaults:
+      run:
+        working-directory: backend
+
     steps:
       - uses: actions/checkout@v4
+
       - uses: actions/setup-node@v4
-        with: { node-version: 20, cache: npm, cache-dependency-path: backend/package-lock.json }
+        with:
+          node-version: 20
+          cache: npm
+          cache-dependency-path: backend/package-lock.json
+
       - run: npm ci
-      - run: npm run gen:tables
-      - run: npx serverless deploy --stage dev
+
+      - name: Deploy backend to AWS
+        run: npm run deploy
         env:
           AWS_ACCESS_KEY_ID: ${{ secrets.AWS_ACCESS_KEY_ID }}
           AWS_SECRET_ACCESS_KEY: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+          AWS_REGION: ap-south-1
           MAIL_FROM: ${{ vars.MAIL_FROM }}

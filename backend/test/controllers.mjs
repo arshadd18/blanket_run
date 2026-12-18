@@ -67,7 +67,7 @@ for (const [method, path, role, body, expected, status] of [
     ["POST", "/claims/c/resolve", v, { choice: "reroute", targetNeedId: "z" }, ["resolveChange", "u", "c", "reroute", "z"]],
     ["POST", "/claims/c/resolve", v, { choice: "return" }, ["resolveChange", "u", "c", "return", undefined]],
     ["POST", "/claims/c/confirm-return", p, {}, ["confirmReturn", "u", "c"]],
-    ["GET", "/claims/c/track", s, undefined, ["trackTrip", "u", "c"]],
+    ["GET", "/claims/c/track", s, undefined, ["trackTrip", "u", "c", "shelter"]],
     ["POST", "/me/location", v, { lat: 12, lng: 77 }, ["saveLocation", "u", 12, 77]],
     ["GET", "/board?lat=12&lng=77", v, undefined, ["buildBoard", { userId: "u", role: v, email: "u@dev.local", name: "u" }, { lat: 12, lng: 77 }]],
     ["GET", "/integrity", p, undefined, ["checkIntegrity"]],

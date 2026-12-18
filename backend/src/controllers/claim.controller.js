@@ -59,7 +59,7 @@ const confirmReturn = asyncHandler(async (req, res) => {
 });
 
 const trackClaim = asyncHandler(async (req, res) => {
-    const trip = await trackTrip(req.user.userId, req.params.claimId);
+    const trip = await trackTrip(req.user.userId, req.params.claimId, req.user.role);
 
     return res.status(200).json(new apiResponse(200, trip, "Trip fetched"));
 });

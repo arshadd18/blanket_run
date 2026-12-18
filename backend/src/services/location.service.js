@@ -1,16 +1,30 @@
+import { canTrackTrip } from "../auth/tracking.js";
 import { apiError } from "../utils/apiError.js";
 import { haversineKm, roadKm, etaMin, hasPoint } from "../utils/geo.js";
 import { LIMITS, ROLES, CLAIM_STATUS } from "../constants.js";
 import { User } from "../models/user.model.js";
 import { Claim } from "../models/claim.model.js";
 import { Need } from "../models/need.model.js";
+import { pushToUsers } from "../utils/ws.js";
 
 // All location reads and writes go through here, so the store can move to Redis GEO later.
 
 const saveLocation = async (userId, lat, lng) => {
     const user = await User.saveLocation(userId, lat, lng);
-    // TODO (Day 3): if this volunteer has a PICKED_UP claim, push { type: "location" } to its shelter and provider
-    return { lat: user.lastLat, lng: user.lastLng, at: user.lastSeenAt };
+    const location = { lat: user.lastLat, lng: user.lastLng, at: user.lastSeenAt };
+    try {
+        const claims = await Claim.find({ volunteerId: userId, status: CLAIM_STATUS.PICKED_UP });
+        await Promise.all(claims.map(async ({ claimId, shelterId, providerId }) => {
+            try {
+                await pushToUsers([shelterId, providerId], { type: "location", claimId, ...location });
+            } catch (error) {
+                console.error("[location] push failed", claimId, error.name);
+            }
+        }));
+    } catch (error) {
+        console.error("[location] claim lookup failed", error.name);
+    }
+    return location;
 };
 
 const findNearby = async (point, km) => {
@@ -26,12 +40,12 @@ const findNearby = async (point, km) => {
         .map((entry) => entry.volunteer);
 };
 
-const trackTrip = async (userId, claimId) => {
+const trackTrip = async (userId, claimId, role) => {
     const claim = await Claim.findById(claimId);
     if (!claim) {
         throw new apiError(404, "Claim not found", "NOT_FOUND");
     }
-    if (!claim.involves(userId)) {
+    if (!canTrackTrip(userId, role, claim)) {
         throw new apiError(403, "Not your trip", "FORBIDDEN");
     }
     if (claim.status !== CLAIM_STATUS.PICKED_UP) {

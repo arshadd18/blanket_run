@@ -39,3 +39,27 @@ test("Cognito groups control access, including when the body is invalid", async 
     assert.equal((await post("[volunteer]"))[0], 403);
     assert.equal((await post("[provider]"))[0], 400);
 });
+
+test("Cedar checks the trip assignment and role before reading the volunteer location", async t => {
+    const trip = { claimId: "c", volunteerId: "v", shelterId: "s", providerId: "p", needId: "n", status: "PICKED_UP" };
+    const db = t.mock.method(ddb, "send", async ({ input }) => {
+        if (input.Key.claimId === "c") return { Item: trip };
+        if (input.Key.userId === "v") return { Item: { lastLat: 23, lastLng: 80, lastSeenAt: new Date().toISOString() } };
+        if (input.Key.needId === "n") return { Item: { lat: 23.1, lng: 80 } };
+        throw new Error("Unexpected read");
+    });
+    const track = (sub, role) => invoke("/api/v1/claims/c/track", { sub, "cognito:groups": [role] });
+    for (const [id, role] of [["other", "shelter"], ["s", "provider"], ["v", "shelter"], ["p", "volunteer"]]) {
+        const [status, json] = await track(id, role);
+        assert.equal(status, 403);
+        assert.equal(json.code, "FORBIDDEN");
+    }
+    assert.equal(db.mock.callCount(), 4);
+    for (const [id, role] of [["v", "volunteer"], ["s", "shelter"], ["p", "provider"]]) {
+        const [status, json] = await track(id, role);
+        assert.equal(status, 200);
+        assert.equal(json.data.lat, 23);
+    }
+    trip.status = "DELIVERED";
+    assert.deepEqual((await track("s", "shelter"))[1].data, { claimId: "c", status: "DELIVERED", live: false });
+});

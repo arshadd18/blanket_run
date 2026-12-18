@@ -30,7 +30,8 @@ const cachedRoute = (key) => cache.get(key);
 const pending = new Map();
 const CACHE_LIMIT = 256;
 const TIMEOUT_MS = 1000;
-const routes = process.env.AWS_LAMBDA_FUNCTION_NAME || process.env.ENABLE_ROAD_ROUTES === "true"
+const routes = process.env.AWS_SAM_LOCAL !== "true" &&
+    (process.env.AWS_LAMBDA_FUNCTION_NAME || process.env.ENABLE_ROAD_ROUTES === "true")
     ? new GeoRoutesClient({ region: REGION, maxAttempts: 1 })
     : null;
 

@@ -79,6 +79,7 @@ provider:
 
 package:
   patterns:
+    - "!.aws-sam/**"
     - "!test/**"
     - "!scripts/**"
     - "!.env*"

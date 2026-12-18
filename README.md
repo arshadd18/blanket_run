@@ -4,6 +4,10 @@ A live claim board for winter donations. Donors add blankets and jackets, shelte
 
 AWS Winter Hacks, Dec 17-20, 2026. Full design: the team's design doc (v3). Database: [`docs/schema.md`](docs/schema.md).
 
+## Local Winter Hacks demo
+
+[Run Cedar and AWS SAM CLI locally](docs/cedar-sam.md) with DynamoDB Local. The demo checks trip privacy using the built Lambda handler. It needs no AWS account, payment details or cloud deployment.
+
 ## Stack
 
 | Part      | Tech                                                                                                      |

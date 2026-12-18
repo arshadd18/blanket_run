@@ -76,6 +76,7 @@ test("Donation, matching, ledger, notifications and trip privacy", async () => {
     const trip = "/claims/" + claimId + "/track";
     for (const actor of [p, s, v]) assert.equal((await api(actor, "GET", trip)).live, true);
     await api("other:shelter", "GET", trip, undefined, 403);
+    await api("s:provider", "GET", trip, undefined, 403);
 });
 
 test("Missing profiles return 404 for both edits and location", async () => {
@@ -121,4 +122,33 @@ test("Pickup alerts are unique per volunteer and need in both creation orders", 
     assert.equal((await alerts(second.needId, "v2")).length, 1);
     assert.equal((await alerts(second.needId, "v")).length, 1);
     assert.deepEqual((await Need.findById(second.needId)).notifiedVolunteerIds.sort(), ["v", "v2"]);
+});
+
+test("Only pickup participants receive volunteer locations during transit", async t => {
+    const volunteer = "vol_1:volunteer";
+    for (const identity of [volunteer, "shel_1:shelter", "prov_1:provider"]) {
+        const [userId, role] = identity.split(":");
+        await User.create({ userId, role, name: role, email: userId + "@example.test", ...point });
+    }
+    const stock = { itemType: "blanket", category: "adult", qty: 2 };
+    const { bundleId } = await api("prov_1:provider", "POST", "/bundles", stock, 201);
+    const { needId, handoffCode } = await api("shel_1:shelter", "POST", "/needs", { ...stock, urgency: "HIGH" }, 201);
+    const { claimId } = await api(volunteer, "POST", "/claims", { bundleId, needId, qty: 2 }, 201);
+    const log = t.mock.method(console, "log");
+    const updates = () => log.mock.calls.map(c => c.arguments)
+        .filter(([target, data]) => target.startsWith("[ws:local]") && JSON.parse(data).type === "location")
+        .map(([target, data]) => [target, JSON.parse(data)]);
+    const send = () => api(volunteer, "POST", "/me/location", point);
+    await send();
+    assert.deepEqual(updates(), []);
+    await api(volunteer, "POST", "/claims/" + claimId + "/pickup", { counted: 2 });
+    const location = await send();
+    const event = { type: "location", claimId, ...point, at: location.at };
+    assert.ok(location.at);
+    assert.deepEqual(updates(), [["[ws:local] -> shel_1", event], ["[ws:local] -> prov_1", event]]);
+    await api(volunteer, "POST", "/claims/" + claimId + "/deliver", { code: handoffCode });
+    await send();
+    assert.equal(updates().length, 2);
+    t.mock.method(Claim, "find", async () => { throw new Error("lookup unavailable"); });
+    assert.ok((await send()).at);
 });
