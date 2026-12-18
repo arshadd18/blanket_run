@@ -24,7 +24,9 @@ export default function VolunteerHome() {
     const [selected, setSelected] = useState(0);
     const [claiming, setClaiming] = useState(null);
 
-    const board = useLive(() => boardService.get(position || undefined), { deps: [position?.lat, position?.lng] });
+    // Reload the board when you've moved ~100 m, not on every GPS tick
+    const near = position ? { lat: +position.lat.toFixed(3), lng: +position.lng.toFixed(3) } : null;
+    const board = useLive(() => boardService.get(position || undefined), { deps: [near?.lat, near?.lng] });
     const claims = useLive(() => claimService.mine());
 
     const suggestions = board.data?.suggestions || [];

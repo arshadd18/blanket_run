@@ -14,6 +14,8 @@ export default function LocationSetup() {
     const [lng, setLng] = useState(String(user.lng ?? ""));
     const [busy, setBusy] = useState("");
     const [error, setError] = useState("");
+    // Re-centre the map only on open and after "Use current location", not on every click or keystroke
+    const [fitKey, setFitKey] = useState(0);
     const editing = Number.isFinite(user.lat) && Number.isFinite(user.lng);
     const valid = lat !== "" && lng !== "" && Math.abs(Number(lat)) <= 90 && Math.abs(Number(lng)) <= 180;
     const point = { lat: Number(lat), lng: Number(lng) };
@@ -29,6 +31,7 @@ export default function LocationSetup() {
         setBusy("gps");
         navigator.geolocation.getCurrentPosition(({ coords }) => {
             pick(coords.latitude, coords.longitude);
+            setFitKey((n) => n + 1);
             setBusy("");
         }, () => {
             setError("Location unavailable. Tap the map or enter coordinates below.");
@@ -58,7 +61,7 @@ export default function LocationSetup() {
             <form onSubmit={save} className="grid gap-4 rounded-xl bg-white p-4">
                 {navigator.geolocation && <Button type="button" tone="quiet" disabled={!!busy} busy={busy === "gps"} onClick={locate}>Use current location</Button>}
                 <p>Tap the map or enter coordinates to place the pin.</p>
-                <PlacesMap onPick={busy ? undefined : pick} points={valid ? [{ ...point, id: user.userId, kind: user.role, label: user.name }] : []} />
+                <PlacesMap fitKey={`${fitKey}-${valid}`} onPick={busy ? undefined : pick} points={valid ? [{ ...point, id: user.userId, kind: user.role, label: user.name }] : []} />
                 <div className="grid grid-cols-2 gap-3">
                     <Field label="Latitude"><input className={inputClass} required disabled={!!busy} type="number" min="-90" max="90" step="any" value={lat} onChange={e => setLat(e.target.value)} /></Field>
                     <Field label="Longitude"><input className={inputClass} required disabled={!!busy} type="number" min="-180" max="180" step="any" value={lng} onChange={e => setLng(e.target.value)} /></Field>
