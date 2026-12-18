@@ -1,5 +1,5 @@
 # Test backend changes. Deploy main only when both AWS secrets are configured.
-# The frontend deploys itself: connect the repo to Amplify Hosting with app root "frontend".
+# Frontend publication is manual in publish-frontend.yml.
 name: backend
 
 on:
@@ -14,6 +14,11 @@ on:
 jobs:
   test:
     runs-on: ubuntu-latest
+    services:
+      dynamodb:
+        image: amazon/dynamodb-local:latest
+        ports:
+          - 18072:8000
     defaults:
       run:
         working-directory: backend
@@ -23,12 +28,17 @@ jobs:
 
       - uses: actions/setup-node@v4
         with:
-          node-version: 20
+          node-version: 22
           cache: npm
           cache-dependency-path: backend/package-lock.json
 
       - run: npm ci
       - run: npm test
+      - run: npm run test:controllers
+      - name: Run local DynamoDB integration tests
+        run: |
+          curl --silent --show-error --retry 10 --retry-connrefused --retry-delay 2 http://127.0.0.1:18072/ -o /dev/null
+          npm run test:local
 
   aws-config:
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
@@ -75,4 +85,5 @@ jobs:
           AWS_ACCESS_KEY_ID: ${{ secrets.AWS_ACCESS_KEY_ID }}
           AWS_SECRET_ACCESS_KEY: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
           AWS_REGION: ap-south-1
+          DEMO_MODE: ${{ vars.DEMO_MODE == 'true' && 'true' || 'false' }}
           MAIL_FROM: ${{ vars.MAIL_FROM }}

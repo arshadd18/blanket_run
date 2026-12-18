@@ -1,5 +1,6 @@
 import { useState } from "react";
-import { needService, claimService } from "../../services/index.js";
+import LiveTrip from "./LiveTrip.jsx";
+import { needService } from "../../services/index.js";
 import { useLive } from "../../hooks/useLive.js";
 import { useToast } from "../../context/ToastContext.jsx";
 import { placeName } from "../../hooks/usePlaces.js";
@@ -11,16 +12,6 @@ import Button from "../ui/Button.jsx";
 
 const STATUS_TEXT = { OPEN: "Looking for volunteers", COVERED: "Fully claimed", FULFILLED: "All delivered", CANCELLED: "Cancelled" };
 const TRIP_TEXT = { CLAIMED: "Going to pick up", PICKED_UP: "On the way", DELIVERED: "Delivered" };
-
-function LiveTrip({ claim }) {
-    const { data } = useLive(() => claimService.track(claim.claimId), { pollMs: 10000 });
-    if (!data?.live) return null;
-    return (
-        <span className="text-muted">
-            , {data.kmToShelter} km away, about {data.etaMin} min
-        </span>
-    );
-}
 
 // One need on the shelter's page, with its handoff code and the trips coming to it
 export default function NeedCard({ need, places, onChange }) {
@@ -74,7 +65,7 @@ export default function NeedCard({ need, places, onChange }) {
                     {incoming.map((c) => (
                         <li key={c.claimId}>
                             <b>{c.qty}</b> from {placeName(places, c.providerId)}: {TRIP_TEXT[c.status]}
-                            {c.status === "PICKED_UP" && <LiveTrip claim={c} />}
+                            {c.status === "PICKED_UP" && <LiveTrip claim={c} shelter={need} />}
                         </li>
                     ))}
                 </ul>

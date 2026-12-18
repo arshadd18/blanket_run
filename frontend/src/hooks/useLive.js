@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { useSocket } from "../context/SocketContext.jsx";
 
 // Loads data and keeps it fresh: refetch on any WebSocket message, or every `pollMs` when the socket is off.
-export function useLive(fetcher, { pollMs = 5000, deps = [] } = {}) {
+export function useLive(fetcher, { pollMs = 5000, onlinePollMs = 0, deps = [] } = {}) {
     const [data, setData] = useState(null);
     const [error, setError] = useState(null);
     const { online, subscribe } = useSocket();
@@ -26,10 +26,11 @@ export function useLive(fetcher, { pollMs = 5000, deps = [] } = {}) {
     useEffect(() => subscribe(() => reload()), [subscribe, reload]);
 
     useEffect(() => {
-        if (online || !pollMs) return;
-        const timer = setInterval(reload, pollMs);
+        const interval = online ? onlinePollMs : pollMs;
+        if (!interval) return;
+        const timer = setInterval(reload, interval);
         return () => clearInterval(timer);
-    }, [online, pollMs, reload]);
+    }, [online, pollMs, onlinePollMs, reload]);
 
     return { data, error, reload, loading: data === null && !error };
 }

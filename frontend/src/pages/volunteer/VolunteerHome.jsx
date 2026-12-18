@@ -102,7 +102,7 @@ export default function VolunteerHome() {
                     <div>
                         {board.loading && <p className="text-muted">Loading the board…</p>}
                         {board.error && <p className="font-bold text-madder">{errorText(board.error)}</p>}
-                        {!board.loading && suggestions.length === 0 && (
+                        {!board.loading && !board.error && suggestions.length === 0 && (
                             <p className="rounded-xl bg-white p-5 text-muted ring-1 ring-line">
                                 No pickups right now. Every open need is covered. You'll get a notification when a shelter asks for more.
                             </p>

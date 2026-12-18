@@ -1,0 +1,72 @@
+import { useState } from "react";
+import { useNavigate } from "react-router-dom";
+import PlacesMap from "../../components/map/PlacesMap.jsx";
+import { Field, inputClass } from "../../components/ui/Field.jsx";
+import Button from "../../components/ui/Button.jsx";
+import { useAuth } from "../../context/AuthContext.jsx";
+import { meService } from "../../services/index.js";
+import { errorText } from "../../utils/format.js";
+
+export default function LocationSetup() {
+    const { user, setUser, logout } = useAuth();
+    const navigate = useNavigate();
+    const [lat, setLat] = useState(String(user.lat ?? ""));
+    const [lng, setLng] = useState(String(user.lng ?? ""));
+    const [busy, setBusy] = useState("");
+    const [error, setError] = useState("");
+    const editing = Number.isFinite(user.lat) && Number.isFinite(user.lng);
+    const valid = lat !== "" && lng !== "" && Math.abs(Number(lat)) <= 90 && Math.abs(Number(lng)) <= 180;
+    const point = { lat: Number(lat), lng: Number(lng) };
+    const home = "/" + user.role;
+
+    function pick(latitude, longitude) {
+        setLat(latitude.toFixed(6));
+        setLng(longitude.toFixed(6));
+        setError("");
+    }
+
+    function locate() {
+        setBusy("gps");
+        navigator.geolocation.getCurrentPosition(({ coords }) => {
+            pick(coords.latitude, coords.longitude);
+            setBusy("");
+        }, () => {
+            setError("Location unavailable. Tap the map or enter coordinates below.");
+            setBusy("");
+        }, { timeout: 10000, enableHighAccuracy: true });
+    }
+
+    async function save(event) {
+        event.preventDefault();
+        if (!valid || busy) return;
+        setBusy("save");
+        try {
+            const updated = await meService.update(point);
+            setUser(current => current?.userId === user.userId ? { ...current, ...updated } : current);
+            navigate(home, { replace: true });
+        } catch (err) {
+            setError(errorText(err));
+        } finally {
+            setBusy("");
+        }
+    }
+
+    return (
+        <main className="mx-auto max-w-xl px-4 py-8">
+            <h1 className="text-3xl font-bold">Set your {user.role === "shelter" ? "shelter" : "collection point"} location</h1>
+            <p className="my-3">Choose the entrance volunteers should use. Other users can see this pin. Changes apply to new posts.</p>
+            <form onSubmit={save} className="grid gap-4 rounded-xl bg-white p-4">
+                {navigator.geolocation && <Button type="button" tone="quiet" disabled={!!busy} busy={busy === "gps"} onClick={locate}>Use current location</Button>}
+                <p>Tap the map or enter coordinates to place the pin.</p>
+                <PlacesMap onPick={busy ? undefined : pick} points={valid ? [{ ...point, id: user.userId, kind: user.role, label: user.name }] : []} />
+                <div className="grid grid-cols-2 gap-3">
+                    <Field label="Latitude"><input className={inputClass} required disabled={!!busy} type="number" min="-90" max="90" step="any" value={lat} onChange={e => setLat(e.target.value)} /></Field>
+                    <Field label="Longitude"><input className={inputClass} required disabled={!!busy} type="number" min="-180" max="180" step="any" value={lng} onChange={e => setLng(e.target.value)} /></Field>
+                </div>
+                {error && <p role="alert" className="text-madder">{error}</p>}
+                <Button type="submit" disabled={!valid || !!busy} busy={busy === "save"}>Save location</Button>
+                <Button type="button" tone="quiet" disabled={!!busy} onClick={editing ? () => navigate(home) : logout}>{editing ? "Cancel" : "Sign out"}</Button>
+            </form>
+        </main>
+    );
+}
