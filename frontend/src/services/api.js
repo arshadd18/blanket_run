@@ -18,7 +18,8 @@ api.interceptors.request.use(async (config) => {
     }
 
     const { tokens } = await fetchAuthSession();
-    if (tokens?.idToken) config.headers.Authorization = `Bearer ${tokens.idToken.toString()}`;
+    if (!tokens?.idToken) throw new axios.AxiosError("Sign in required", "NO_SESSION", config);
+    config.headers.Authorization = `Bearer ${tokens.idToken.toString()}`;
     return config;
 });
 

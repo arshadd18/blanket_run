@@ -22,6 +22,7 @@ export function SocketProvider({ enabled, children }) {
 
     const connect = async () => {
       const { tokens } = await fetchAuthSession();
+      if (closed || !tokens?.idToken) return;
       ws = new WebSocket(`${conf.wsURL}?token=${tokens?.idToken?.toString()}`);
       ws.onopen = () => setOnline(true);
       ws.onmessage = (e) => {

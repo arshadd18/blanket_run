@@ -1,6 +1,7 @@
 import { createContext, useContext, useEffect, useState, useCallback } from "react";
 import { signOut } from "aws-amplify/auth";
 import { meService } from "../services/index.js";
+import api from "../services/api.js";
 import { isDevAuth, getDevUser, setDevUser } from "../auth/session.js";
 
 const AuthContext = createContext(null);
@@ -31,7 +32,15 @@ export function AuthProvider({ children }) {
     }, []);
 
     useEffect(() => {
+        // A rejected session must also close a dashboard that is already open.
+        const interceptor = api.interceptors.response.use(undefined, (error) => {
+            if (error.code === "NO_SESSION" || error.response?.status === 401) {
+                setUser(null);
+            }
+            return Promise.reject(error);
+        });
         refresh();
+        return () => api.interceptors.response.eject(interceptor);
     }, [refresh]);
 
     const loginAs = async (devUser) => {

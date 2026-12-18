@@ -1,4 +1,4 @@
-import { BrowserRouter, Routes, Route, Navigate } from "react-router-dom";
+import { BrowserRouter, Routes, Route, Navigate, Outlet } from "react-router-dom";
 import { SocketProvider } from "./context/SocketContext.jsx";
 import { AuthProvider, useAuth } from "./context/AuthContext.jsx";
 import { ToastProvider } from "./context/ToastContext.jsx";
@@ -8,44 +8,55 @@ import ShelterHome from "./pages/shelter/ShelterHome.jsx";
 import ProviderHome from "./pages/provider/ProviderHome.jsx";
 import RaceTest from "./pages/RaceTest.jsx";
 
-// Only lets in the role the page is for; everyone else goes to their own page or to login
-function RoleRoute({ role, children }) {
-    const { user, loading } = useAuth();
-    if (loading) return <p className="p-8 text-muted">Loading…</p>;
+const dashboards = {
+    volunteer: VolunteerHome,
+    shelter: ShelterHome,
+    provider: ProviderHome,
+};
+
+function PublicRoute() {
+    const { user } = useAuth();
+    return user ? <Navigate to={`/${user.role}`} replace /> : <Outlet />;
+}
+
+function PrivateRoute() {
+    const { user } = useAuth();
     if (!user) return <Navigate to="/login" replace />;
-    if (user.role !== role) return <Navigate to={`/${user.role}`} replace />;
-    return children;
+    return <SocketProvider enabled><Outlet /></SocketProvider>;
 }
 
-function SignedIn({ children }) {
-    const { user, loading } = useAuth();
+function AppRoutes() {
+    const { user, loading, logout } = useAuth();
     if (loading) return <p className="p-8 text-muted">Loading…</p>;
-    return user ? children : <Navigate to="/login" replace />;
-}
+    if (user && !Object.hasOwn(dashboards, user.role)) {
+        return <div role="alert">This account has no supported role. <button onClick={logout}>Sign out</button></div>;
+    }
 
-function Home() {
-    const { user, loading } = useAuth();
-    if (loading) return <p className="p-8 text-muted">Loading…</p>;
-    return <Navigate to={user ? `/${user.role}` : "/login"} replace />;
+    return (
+        <Routes>
+            <Route element={<PublicRoute />}>
+                <Route path="/login" element={<Login />} />
+            </Route>
+            <Route element={<PrivateRoute />}>
+                {Object.entries(dashboards).map(([role, Dashboard]) => (
+                    <Route key={role} path={`/${role}`} element={
+                        user?.role === role ? <Dashboard /> : <Navigate to={`/${user?.role}`} replace />
+                    } />
+                ))}
+                <Route path="/race" element={<RaceTest />} />
+            </Route>
+            <Route path="*" element={<Navigate to={user ? `/${user.role}` : "/login"} replace />} />
+        </Routes>
+    );
 }
 
 export default function App() {
     return (
         <ToastProvider>
             <AuthProvider>
-                <SocketProvider enabled>
-                    <BrowserRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
-                        <Routes>
-                            <Route path="/" element={<Home />} />
-                            <Route path="/login" element={<Login />} />
-                            <Route path="/volunteer" element={<RoleRoute role="volunteer"><VolunteerHome /></RoleRoute>} />
-                            <Route path="/shelter" element={<RoleRoute role="shelter"><ShelterHome /></RoleRoute>} />
-                            <Route path="/provider" element={<RoleRoute role="provider"><ProviderHome /></RoleRoute>} />
-                            <Route path="/race" element={<SignedIn><RaceTest /></SignedIn>} />
-                            <Route path="*" element={<Navigate to="/" replace />} />
-                        </Routes>
-                    </BrowserRouter>
-                </SocketProvider>
+                <BrowserRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
+                    <AppRoutes />
+                </BrowserRouter>
             </AuthProvider>
         </ToastProvider>
     );

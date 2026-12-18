@@ -1,5 +1,4 @@
 import { useState } from "react";
-import { useNavigate } from "react-router-dom";
 import { signIn, signUp, confirmSignUp } from "aws-amplify/auth";
 import { useAuth } from "../../context/AuthContext.jsx";
 import { isDevAuth } from "../../auth/session.js";
@@ -23,12 +22,6 @@ const ROLE_OPTIONS = [
 
 function DemoPicker() {
     const { loginAs } = useAuth();
-    const navigate = useNavigate();
-
-    const pick = async (id) => {
-        const me = await loginAs(id);
-        if (me) navigate(`/${me.role}`);
-    };
 
     return (
         <>
@@ -36,7 +29,7 @@ function DemoPicker() {
             <ul className="mt-6 divide-y divide-line overflow-hidden rounded-xl bg-white ring-1 ring-line">
                 {DEMO_USERS.map((u) => (
                     <li key={u.id}>
-                        <button onClick={() => pick(u.id)} className="flex w-full items-center gap-4 px-4 py-4 text-left hover:bg-frost">
+                        <button onClick={() => loginAs(u.id)} className="flex w-full items-center gap-4 px-4 py-4 text-left hover:bg-frost">
                             <span className="flex-1">
                                 <span className="block font-bold">{u.name}</span>
                                 <span className="block text-sm text-muted">{u.note}</span>
@@ -52,7 +45,6 @@ function DemoPicker() {
 
 function CognitoForm() {
     const { refresh } = useAuth();
-    const navigate = useNavigate();
     const [mode, setMode] = useState("signIn");
     const [form, setForm] = useState({ name: "", email: "", password: "", role: "volunteer", code: "" });
     const [error, setError] = useState("");
@@ -71,16 +63,13 @@ function CognitoForm() {
                     options: { userAttributes: { email: form.email, name: form.name, "custom:role": form.role } },
                 });
                 setMode("confirm");
-            } else if (mode === "confirm") {
-                await confirmSignUp({ username: form.email, confirmationCode: form.code });
-                await signIn({ username: form.email, password: form.password });
-                const me = await refresh();
-                if (me) navigate(`/${me.role}`);
-            } else {
-                await signIn({ username: form.email, password: form.password });
-                const me = await refresh();
-                if (me) navigate(`/${me.role}`);
+                return;
             }
+            if (mode === "confirm") {
+                await confirmSignUp({ username: form.email, confirmationCode: form.code });
+            }
+            await signIn({ username: form.email, password: form.password });
+            if (!(await refresh())) setError("Could not load your account. Please try again.");
         } catch (err) {
             setError(err.message || "Could not sign in");
         } finally {
