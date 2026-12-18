@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { signIn, signUp, confirmSignUp } from "aws-amplify/auth";
+import { signIn, signUp, confirmSignUp, resetPassword, confirmResetPassword, signOut } from "aws-amplify/auth";
 import { useAuth } from "../../context/AuthContext.jsx";
 import { isDevAuth } from "../../auth/session.js";
 import Button from "../../components/ui/Button.jsx";
@@ -51,11 +51,27 @@ function CognitoForm() {
     const [busy, setBusy] = useState(false);
     const set = (key) => (e) => setForm({ ...form, [key]: e.target ? e.target.value : e });
 
+    const switchMode = (next) => {
+        setError("");
+        setForm(current => ({ ...current, password: "", code: "" }));
+        setMode(next);
+    };
+
     const submit = async (e) => {
         e.preventDefault();
         setBusy(true);
         setError("");
         try {
+            if (mode === "reset") {
+                await resetPassword({ username: form.email });
+                switchMode("newPassword");
+                return;
+            }
+            if (mode === "newPassword") {
+                await confirmResetPassword({ username: form.email, confirmationCode: form.code, newPassword: form.password });
+                switchMode("signIn");
+                return;
+            }
             if (mode === "signUp") {
                 await signUp({
                     username: form.email,
@@ -69,7 +85,11 @@ function CognitoForm() {
                 await confirmSignUp({ username: form.email, confirmationCode: form.code });
             }
             await signIn({ username: form.email, password: form.password });
-            if (!(await refresh())) setError("Could not load your account. Please try again.");
+            if (!(await refresh())) {
+                await signOut();
+                switchMode("signIn");
+                setError("Could not load your account. Please try again.");
+            }
         } catch (err) {
             setError(err.message || "Could not sign in");
         } finally {
@@ -92,32 +112,35 @@ function CognitoForm() {
             {mode !== "confirm" && (
                 <>
                     <Field label="Email">
-                        <input type="email" className={inputClass} value={form.email} onChange={set("email")} autoComplete="email" required />
+                        <input type="email" readOnly={mode === "newPassword"} className={inputClass} value={form.email} onChange={set("email")} autoComplete="email" required />
                     </Field>
-                    <Field label="Password">
+                </>
+            )}
+            {mode !== "confirm" && mode !== "reset" && (
+                    <Field label={mode === "newPassword" ? "New password" : "Password"}>
                         <input
                             type="password"
                             className={inputClass}
                             value={form.password}
                             onChange={set("password")}
-                            autoComplete={mode === "signUp" ? "new-password" : "current-password"}
+                            autoComplete={mode === "signIn" ? "current-password" : "new-password"}
                             minLength={8}
                             required
                         />
                     </Field>
-                </>
             )}
-            {mode === "confirm" && (
+            {(mode === "confirm" || mode === "newPassword") && (
                 <Field label={`Code we emailed to ${form.email}`}>
                     <input className={inputClass} value={form.code} onChange={set("code")} inputMode="numeric" required />
                 </Field>
             )}
             {error && <p className="text-sm font-bold text-madder">{error}</p>}
             <Button type="submit" busy={busy}>
-                {mode === "signUp" ? "Create account" : mode === "confirm" ? "Confirm and sign in" : "Sign in"}
+                {{ signUp: "Create account", confirm: "Confirm and sign in", signIn: "Sign in", reset: "Email reset code", newPassword: "Reset password" }[mode]}
             </Button>
+            {mode === "signIn" && <button type="button" disabled={busy} onClick={() => switchMode("reset")}>Forgot password?</button>}
             {mode !== "confirm" && (
-                <button type="button" onClick={() => setMode(mode === "signIn" ? "signUp" : "signIn")} className="text-sm font-bold text-night underline">
+                <button type="button" disabled={busy} onClick={() => switchMode(mode === "signIn" ? "signUp" : "signIn")} className="text-sm font-bold text-night underline">
                     {mode === "signIn" ? "New here? Create an account" : "Have an account? Sign in"}
                 </button>
             )}

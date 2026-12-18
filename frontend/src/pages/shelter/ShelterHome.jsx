@@ -36,7 +36,8 @@ export default function ShelterHome() {
                     <p className="mt-1 text-sm text-muted">Read the handoff code to the volunteer when they arrive. That's how the delivery gets counted.</p>
                     <div className="mt-4 space-y-3">
                         {needs.loading && <p className="text-muted">Loading…</p>}
-                        {!needs.loading && open.length === 0 && (
+                        {needs.error && <p role="alert" className="text-madder">{errorText(needs.error)} <button className="underline" onClick={needs.reload}>Retry</button></p>}
+                        {!needs.loading && !needs.error && open.length === 0 && (
                             <p className="rounded-xl bg-white p-5 text-muted ring-1 ring-line">Nothing open. Post what you need and volunteers nearby will see it.</p>
                         )}
                         {open.map((n) => (

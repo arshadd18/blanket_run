@@ -3,10 +3,14 @@ import { SocketProvider } from "./context/SocketContext.jsx";
 import { AuthProvider, useAuth } from "./context/AuthContext.jsx";
 import { ToastProvider } from "./context/ToastContext.jsx";
 import Login from "./pages/auth/Login.jsx";
-import VolunteerHome from "./pages/volunteer/VolunteerHome.jsx";
-import ShelterHome from "./pages/shelter/ShelterHome.jsx";
-import ProviderHome from "./pages/provider/ProviderHome.jsx";
-import RaceTest from "./pages/RaceTest.jsx";
+import { lazy, Suspense } from "react";
+import conf from "./conf/conf.js";
+
+const VolunteerHome = lazy(() => import("./pages/volunteer/VolunteerHome.jsx"));
+const ShelterHome = lazy(() => import("./pages/shelter/ShelterHome.jsx"));
+const ProviderHome = lazy(() => import("./pages/provider/ProviderHome.jsx"));
+const RaceTest = lazy(() => import("./pages/RaceTest.jsx"));
+const LocationSetup = lazy(() => import("./pages/auth/LocationSetup.jsx"));
 
 const dashboards = {
     volunteer: VolunteerHome,
@@ -22,6 +26,9 @@ function PublicRoute() {
 function PrivateRoute() {
     const { user } = useAuth();
     if (!user) return <Navigate to="/login" replace />;
+    const organization = user.role === "shelter" || user.role === "provider";
+    const hasPin = Number.isFinite(user.lat) && Number.isFinite(user.lng);
+    if (organization && !hasPin) return <LocationSetup />;
     return <SocketProvider enabled><Outlet /></SocketProvider>;
 }
 
@@ -43,7 +50,8 @@ function AppRoutes() {
                         user?.role === role ? <Dashboard /> : <Navigate to={`/${user?.role}`} replace />
                     } />
                 ))}
-                <Route path="/race" element={<RaceTest />} />
+                <Route path="/location" element={user?.role === "volunteer" ? <Navigate to="/volunteer" replace /> : <LocationSetup />} />
+                {conf.demoMode && <Route path="/race" element={<RaceTest />} />}
             </Route>
             <Route path="*" element={<Navigate to={user ? `/${user.role}` : "/login"} replace />} />
         </Routes>
@@ -54,8 +62,10 @@ export default function App() {
     return (
         <ToastProvider>
             <AuthProvider>
-                <BrowserRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
-                    <AppRoutes />
+                <BrowserRouter>
+                    <Suspense fallback={<p className="p-8 text-muted">Loading…</p>}>
+                        <AppRoutes />
+                    </Suspense>
                 </BrowserRouter>
             </AuthProvider>
         </ToastProvider>

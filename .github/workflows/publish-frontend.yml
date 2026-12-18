@@ -12,6 +12,8 @@ jobs:
       run:
         working-directory: frontend
     env:
+      AMPLIFY_REGION: ${{ vars.AMPLIFY_REGION }}
+      VITE_DEMO_MODE: ${{ vars.DEMO_MODE == 'true' && 'true' || 'false' }}
       SITE: https://blanket-run-lkhnqf.amplify.app
       AWS_PAGER: ""
       AWS_RETRY_MODE: standard
@@ -31,7 +33,12 @@ jobs:
         run: |
           set -euo pipefail
           aws --version
-          for region in ap-south-1 us-east-1 us-west-2 us-east-2 eu-west-1 eu-west-2 eu-north-1 ap-northeast-1 ap-southeast-1 ap-southeast-2; do
+          regions=(ap-south-1 us-east-1 us-west-2 us-east-2 eu-west-1 eu-west-2 eu-north-1 ap-northeast-1 ap-southeast-1 ap-southeast-2)
+          if [[ -n "$AMPLIFY_REGION" ]]; then
+            [[ "$AMPLIFY_REGION" =~ ^[a-z]{2}-[a-z]+-[0-9]+$ ]] || exit 1
+            regions=("$AMPLIFY_REGION")
+          fi
+          for region in "${regions[@]}"; do
             echo "Checking blanket-run in $region"
             if envs=$(aws amplifygen3 env list --app blanket-run --region "$region" --cli-connect-timeout 5); then
               if awk -v url="$SITE" '$1=="production" && $2=="PRODUCTION" && ($3==url || $3==url"/") {ok=1} END {exit !ok}' <<< "$envs"; then
@@ -64,7 +71,7 @@ jobs:
             echo "VITE_WS_URL=$ws"
             echo "VITE_API_URL=$api/api/v1"
           } >> "$GITHUB_ENV"
-      - run: npm ci && npm run build:amplify
+      - run: npm ci && npm test && npm run build:amplify
       - name: Publish the built frontend
         env:
           AWS_ACCESS_KEY_ID: ${{ secrets.AWS_ACCESS_KEY_ID }}
@@ -77,6 +84,6 @@ jobs:
         run: |
           set -euo pipefail
           asset=$(grep -oE 'src="/assets/[^"]+\.js"' dist/index.html)
-          for path in login volunteer shelter provider; do
+          for path in login volunteer shelter provider location race; do
             curl -fsSL --retry 3 "$SITE/$path" | grep -Fq "$asset"
           done

@@ -1,3 +1,4 @@
+import LiveTrip from "./LiveTrip.jsx";
 import { useState } from "react";
 import { bundleService, claimService } from "../../services/index.js";
 import { useLive } from "../../hooks/useLive.js";
@@ -73,6 +74,7 @@ export default function BundleCard({ bundle, places, onChange }) {
                             <span>
                                 <b>{c.qty}</b> {TRIP_TEXT[c.status]} {c.status === "PICKED_UP" && placeName(places, c.shelterId)}
                             </span>
+                            {c.status === "PICKED_UP" && <LiveTrip claim={c} shelter={places[c.shelterId]} />}
                             {c.status === "RETURNING" && (
                                 <Button
                                     tone="warm"

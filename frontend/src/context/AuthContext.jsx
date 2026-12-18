@@ -1,4 +1,5 @@
 import { createContext, useContext, useEffect, useState, useCallback } from "react";
+import { Hub } from "aws-amplify/utils";
 import { signOut } from "aws-amplify/auth";
 import { meService } from "../services/index.js";
 import api from "../services/api.js";
@@ -32,15 +33,22 @@ export function AuthProvider({ children }) {
     }, []);
 
     useEffect(() => {
+        const unsubscribe = Hub.listen("auth", ({ payload }) => {
+            if (payload.event === "signedOut" || payload.event === "tokenRefresh_failure") setUser(null);
+        });
         // A rejected session must also close a dashboard that is already open.
         const interceptor = api.interceptors.response.use(undefined, (error) => {
             if (error.code === "NO_SESSION" || error.response?.status === 401) {
                 setUser(null);
+                if (error.response?.status === 401 && !isDevAuth()) signOut().catch(() => {});
             }
             return Promise.reject(error);
         });
         refresh();
-        return () => api.interceptors.response.eject(interceptor);
+        return () => {
+            unsubscribe();
+            api.interceptors.response.eject(interceptor);
+        };
     }, [refresh]);
 
     const loginAs = async (devUser) => {

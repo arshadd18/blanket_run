@@ -19,3 +19,15 @@ Resources:
               - Effect: Allow
                 Action: lambda:InvokeFunction
                 Resource: ${self:custom.expireFnArn}
+
+  ClaimExpiryRecovery:
+    Type: AWS::Scheduler::Schedule
+    Properties:
+      Name: br-${sls:stage}-expiry-recovery
+      ScheduleExpression: rate(5 minutes)
+      FlexibleTimeWindow:
+        Mode: "OFF"
+      Target:
+        Arn: !GetAtt ExpireClaimLambdaFunction.Arn
+        RoleArn: !GetAtt SchedulerRole.Arn
+        Input: '{"sweep":true}'

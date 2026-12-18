@@ -72,8 +72,8 @@ claimSchema.methods.isActive = function () {
     return ACTIVE_CLAIM_STATUSES.includes(this.status);
 };
 
-claimSchema.statics.findStale = async function (now = Date.now()) {
-    return this.find({ status: CLAIM_STATUS.CLAIMED, claimExpiresAt: { $lt: now } });
+claimSchema.statics.findStale = async function (now = Date.now(), limit) {
+    return this.find({ status: CLAIM_STATUS.CLAIMED, claimExpiresAt: { $lt: now } }, { limit });
 };
 
 export const Claim = model("Claims", claimSchema);

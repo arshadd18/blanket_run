@@ -1,4 +1,4 @@
-import { MapContainer, TileLayer, CircleMarker, Polyline, Tooltip, useMap } from "react-leaflet";
+import { MapContainer, TileLayer, CircleMarker, Polyline, Tooltip, useMap, useMapEvents } from "react-leaflet";
 import { useEffect } from "react";
 
 const KIND = {
@@ -22,13 +22,19 @@ function Fit({ points }) {
 }
 
 // points: [{ id, lat, lng, kind, label, onClick? }]. route: [[lat, lng], ...] drawn as a dashed line
-export default function PlacesMap({ points, route, className = "h-64" }) {
+function PickPoint({ onPick }) {
+    useMapEvents({ click: ({ latlng }) => onPick(latlng.lat, latlng.lng) });
+    return null;
+}
+
+export default function PlacesMap({ points, route, onPick, className = "h-64" }) {
     const shown = points.filter((p) => Number.isFinite(p.lat) && Number.isFinite(p.lng));
     const center = shown[0] ? [shown[0].lat, shown[0].lng] : [23.1745, 79.95];
 
     return (
         <div className={`overflow-hidden rounded-xl ring-1 ring-line ${className}`}>
             <MapContainer center={center} zoom={13} className="h-full w-full" scrollWheelZoom={false}>
+                {onPick && <PickPoint onPick={onPick} />}
                 <TileLayer
                     attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'
                     url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"

@@ -152,3 +152,29 @@ test("Only pickup participants receive volunteer locations during transit", asyn
     t.mock.method(Claim, "find", async () => { throw new Error("lookup unavailable"); });
     assert.ok((await send()).at);
 });
+
+test("New organizations pin their locations before posting, missed timers release inventory once", async () => {
+    const { handler } = await import("../src/functions/expireClaim.js");
+    const stock = { itemType: "blanket", category: "adult", qty: 3 };
+    for (const [role, path, body] of [["provider", "/bundles", stock], ["shelter", "/needs", { ...stock, urgency: "HIGH" }]]) {
+        const userId = "new_" + role;
+        const actor = userId + ":" + role;
+        await User.create({ userId, role, name: role, email: userId + "@example.test" });
+        assert.equal((await api(actor, "POST", path, body, 400)).code, "NO_PIN");
+        await api(actor, "PATCH", "/me", point);
+        await api(actor, "POST", path, body, 201);
+    }
+    const provider = "new_provider:provider";
+    const [{ bundleId }] = await api(provider, "GET", "/bundles/mine");
+    const [{ needId }] = await api("new_shelter:shelter", "GET", "/needs/mine");
+    const { claimId } = await api(v, "POST", "/claims", { bundleId, needId, qty: 2 }, 201);
+    await Claim.findByIdAndUpdate(claimId, { claimExpiresAt: Date.now() - 1000 });
+    await api(v, "POST", "/claims/" + claimId + "/pickup", { counted: 2 }, 409);
+    await handler({ sweep: true });
+    assert.equal((await Claim.findById(claimId)).status, "EXPIRED");
+    await handler({ claimId });
+    const [bundle] = await api(provider, "GET", "/bundles/mine");
+    assert.equal(bundle.reserved, 0);
+    assert.equal(bundle.available, 3);
+    assert.equal((await User.findById("v")).activeClaims, 0);
+});

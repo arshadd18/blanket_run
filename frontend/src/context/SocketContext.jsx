@@ -20,21 +20,26 @@ export function SocketProvider({ enabled, children }) {
     let retry;
     let closed = false;
 
+    let delay = 3000;
+    const reconnect = () => {
+      if (closed) return;
+      setOnline(false);
+      retry = setTimeout(() => connect().catch(reconnect), delay);
+      delay = Math.min(delay * 2, 30000);
+    };
+
     const connect = async () => {
       const { tokens } = await fetchAuthSession();
       if (closed || !tokens?.idToken) return;
       ws = new WebSocket(`${conf.wsURL}?token=${tokens?.idToken?.toString()}`);
-      ws.onopen = () => setOnline(true);
+      ws.onopen = () => { delay = 3000; setOnline(true); };
       ws.onmessage = (e) => {
         const msg = JSON.parse(e.data);
         listeners.current.forEach((fn) => fn(msg));
       };
-      ws.onclose = () => {
-        setOnline(false);
-        if (!closed) retry = setTimeout(connect, 3000); // reconnect; pages refetch on reconnect
-      };
+      ws.onclose = reconnect;
     };
-    connect();
+    connect().catch(reconnect);
 
     return () => {
       closed = true;

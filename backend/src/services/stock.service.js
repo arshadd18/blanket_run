@@ -517,6 +517,7 @@ const expireClaim = async (claimId) => {
 const pickup = async (volunteerId, claimId, counted) => {
     const claimDoc = await getOwnClaim(claimId, volunteerId);
     if (claimDoc.status !== CLAIM_STATUS.CLAIMED) throw notActive(claimDoc);
+    if (claimDoc.claimExpiresAt <= Date.now()) throw new apiError(409, "Pickup window expired", "CLAIM_NOT_ACTIVE");
     if (counted < 1) throw new apiError(400, "Nothing picked up? Cancel the claim instead", "BAD_REQUEST");
     if (counted > claimDoc.qty) throw new apiError(400, `You claimed ${claimDoc.qty}, not ${counted}`, "BAD_REQUEST");
 
@@ -526,8 +527,8 @@ const pickup = async (volunteerId, claimId, counted) => {
         // 0: the claim
         claimItem(claimDoc, CLAIM_STATUS.CLAIMED, {
             set: { status: CLAIM_STATUS.PICKED_UP, qty: counted, pickedUpAt: nowIso() },
-            conditions: ["qty = :q"],
-            values: { ":q": claimDoc.qty },
+            conditions: ["qty = :q", "claimExpiresAt > :at"],
+            values: { ":q": claimDoc.qty, ":at": Date.now() },
         }),
         // 1: bundle
         updateItem(Bundle, { bundleId: claimDoc.bundleId }, {

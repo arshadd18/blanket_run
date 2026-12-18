@@ -15,6 +15,7 @@ function StockCheck() {
 
     return (
         <p className={`mt-6 rounded-lg px-4 py-3 text-sm ${ok ? "bg-moss/10 text-moss" : "bg-madder/10 text-madder"}`}>
+            {data.totals && <span className="mb-2 block font-bold">{data.totals.delivered} items delivered · {data.totals.inTransit} in transit · {data.totals.available} available</span>}
             <b>{ok ? "Stock check passed." : "Stock check found a problem."}</b>{" "}
             {ok
                 ? `Across ${data.bundles} bundles, every item is counted exactly once: on the shelf, claimed, on the road, delivered or written off.`
@@ -48,7 +49,8 @@ export default function ProviderHome() {
                     <h2 className="text-2xl font-bold">Your stock</h2>
                     <div className="mt-4 space-y-3">
                         {bundles.loading && <p className="text-muted">Loading…</p>}
-                        {!bundles.loading && list.length === 0 && (
+                        {bundles.error && <p role="alert" className="text-madder">{errorText(bundles.error)} <button className="underline" onClick={bundles.reload}>Retry</button></p>}
+                        {!bundles.loading && !bundles.error && list.length === 0 && (
                             <p className="rounded-xl bg-white p-5 text-muted ring-1 ring-line">No donations logged yet. Add what came in today.</p>
                         )}
                         {list.map((b) => (

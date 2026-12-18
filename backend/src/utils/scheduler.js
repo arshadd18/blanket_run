@@ -16,7 +16,7 @@ const scheduleClaimExpiry = async (claimId, expiresAtMs) => {
     await client.send(
         new CreateScheduleCommand({
             Name: name,
-            ScheduleExpression: `at(${new Date(expiresAtMs).toISOString().slice(0, 19)})`,
+            ScheduleExpression: `at(${new Date(Math.ceil(expiresAtMs / 1000) * 1000).toISOString().slice(0, 19)})`,
             ScheduleExpressionTimezone: "UTC",
             FlexibleTimeWindow: { Mode: "OFF" },
             ActionAfterCompletion: "DELETE",

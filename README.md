@@ -87,16 +87,17 @@ cd backend
 cp .env.example .env
 npm install
 npm run db:tables                    # create the 7 tables locally
-npm run db:seed                      # demo data (once seed.js is written)
+npm run db:seed                      # demo data
 npm run dev                          # API on http://localhost:4000
 npm test
 
 # Call the API locally without Cognito:
 curl -H "x-dev-user: vol_1:volunteer" http://localhost:4000/api/v1/board
 
-cd ../frontend
+cd ../frontend                       # Node 22.12+ or 24+
 cp .env.example .env.local
-npm install
+npm ci
+npm test
 npm run dev                          # http://localhost:5173
 ```
 
@@ -107,7 +108,18 @@ cd backend
 npm run deploy                       # regenerates tables, then serverless deploy --stage dev
 ```
 
-Copy the outputs (`UserPoolId`, `UserPoolClientId`, `WebSocketUrl`, HTTP API URL) into the frontend's Amplify Hosting environment variables. Pushes to `main` deploy the backend automatically (`.github/workflows/deploy.yml`).
+### Before merging deployment changes
+
+- The AWS owner must review the [backend CI policy](backend/deployment/blanket-run-ci-policy.json). The recovery schedule needs the two statements named `ManageDevExpiryRecovery` and `PassDevExpiryRoleToScheduler` on the deployment principal. It checks up to 25 overdue claims every five minutes using the existing status index and expiry Lambda.
+- For the frontend, replace `ACCOUNT_ID` and `AMPLIFY_REGION` in the [frontend policy template](backend/deployment/frontend-ci-policy.template.json) with the values from the existing Amplify app ARN. Apply the scoped permissions to the CI user in IAM. Committing JSON alone does not grant permissions. Set the GitHub Actions variable `AMPLIFY_REGION` to the app region to avoid probing other regions.
+- Demo mode is off by default on AWS. Set the GitHub Actions variable `DEMO_MODE=true` only for a demo, then deploy both components. This enables the race test and shortens the hold from 30 minutes to two. Local mock mode retains the demo.
+
+### Release checks
+
+1. Backend or workflow changes on `main` trigger the backend workflow. If AWS secrets are configured, verify the deploy job succeeded.
+2. Run **Publish Blanket Run frontend** on `main`. It reads the public Cognito and API settings from the existing stack. Keep `frontend/amplify.jsonc` and its SPA fallback when deploying. The workflow verifies the existing production URL before publishing and checks the deployed assets afterward.
+3. In a signed-out window open `/login`, `/volunteer`, `/provider`, `/shelter`, `/location` and `/race` directly. Refresh each and confirm sign-in loads. Use separate verified accounts for live checks. Save an entrance pin for each organization, post a donation and need, then test pickup, tracking and delivery. Previously posted items retain their original coordinates.
+4. To run the database tests locally start an isolated DynamoDB Local instance on port 18072 and run `npm run test:local` from `backend`. The tests use unique table names. Run `npm test` and `npm run test:controllers` there as well.
 
 ## Status
 

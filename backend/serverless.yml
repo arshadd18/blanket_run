@@ -12,7 +12,7 @@ custom:
   cognitoEnv:
     USER_POOL_ID: !Ref UserPool
     USER_POOL_CLIENT_ID: !Ref UserPoolClient
-  demoMode: ${env:DEMO_MODE, 'true'}
+  demoMode: ${env:DEMO_MODE, 'false'}
   mailFrom: ${env:MAIL_FROM, 'Blanket Run <no-reply@example.com>'}
 
 provider:
@@ -123,7 +123,7 @@ functions:
 
   expireClaim:
     handler: src/functions/expireClaim.handler
-    # no events: EventBridge Scheduler invokes it directly (see SchedulerRole)
+    timeout: 60
 
   postConfirm:
     handler: src/functions/postConfirm.handler

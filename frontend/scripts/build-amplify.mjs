@@ -14,7 +14,7 @@ if (api.protocol !== "https:" || api.pathname !== "/api/v1" || new URL(env.VITE_
 
 await build();
 // Support direct links on static hosts even before the SPA fallback is active.
-for (const path of ["login", "volunteer", "shelter", "provider", "race"]) {
+for (const path of ["login", "volunteer", "shelter", "provider", "location", "race"]) {
     await mkdir(`dist/${path}`, { recursive: true });
     await copyFile("dist/index.html", `dist/${path}/index.html`);
 }

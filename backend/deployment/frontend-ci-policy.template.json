@@ -1,0 +1,58 @@
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Effect": "Allow",
+      "Action": [
+        "amplifygen3:GetApp",
+        "amplifygen3:ListEnvironments"
+      ],
+      "Resource": "arn:aws:amplifygen3:AMPLIFY_REGION:ACCOUNT_ID:app/blanket-run"
+    },
+    {
+      "Effect": "Allow",
+      "Action": [
+        "amplifygen3:ListAliases"
+      ],
+      "Resource": "arn:aws:amplifygen3:AMPLIFY_REGION:ACCOUNT_ID:app/blanket-run/environment/*"
+    },
+    {
+      "Effect": "Allow",
+      "Action": [
+        "amplifygen3:CreateSourceUpload"
+      ],
+      "Resource": "*",
+      "Condition": {
+        "StringEquals": {
+          "aws:RequestedRegion": "AMPLIFY_REGION"
+        }
+      }
+    },
+    {
+      "Effect": "Allow",
+      "Action": [
+        "amplifygen3:CreateDeployment"
+      ],
+      "Resource": "arn:aws:amplifygen3:AMPLIFY_REGION:ACCOUNT_ID:app/blanket-run/environment/production"
+    },
+    {
+      "Effect": "Allow",
+      "Action": [
+        "amplifygen3:GetDeployment"
+      ],
+      "Resource": "arn:aws:amplifygen3:AMPLIFY_REGION:ACCOUNT_ID:app/blanket-run/environment/production/deployment/*"
+    },
+    {
+      "Effect": "Allow",
+      "Action": [
+        "amplifygen3:GetAlias"
+      ],
+      "Resource": "arn:aws:amplifygen3:AMPLIFY_REGION:ACCOUNT_ID:app/blanket-run/environment/production/alias/*"
+    },
+    {
+      "Effect": "Allow",
+      "Action": "cloudformation:DescribeStacks",
+      "Resource": "arn:aws:cloudformation:ap-south-1:ACCOUNT_ID:stack/blanket-run-dev/*"
+    }
+  ]
+}

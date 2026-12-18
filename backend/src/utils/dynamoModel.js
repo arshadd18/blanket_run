@@ -229,6 +229,7 @@ const model = (modelName, schema) => {
             const items = [];
             let ExclusiveStartKey;
             do {
+                if (limit && !params.FilterExpression) params.Limit = limit - items.length;
                 const result = await ddb.send(new Command({ ...params, ExclusiveStartKey }));
                 items.push(...(result.Items || []));
                 ExclusiveStartKey = result.LastEvaluatedKey;

@@ -8,7 +8,7 @@ export function usePlaces() {
     const [places, setPlaces] = useState(cache || {});
 
     useEffect(() => {
-        if (cache) return;
+        // Refresh saved locations on each dashboard visit, including after editing a pin.
         placeService
             .list()
             .then((list) => {
