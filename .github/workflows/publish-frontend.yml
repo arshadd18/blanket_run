@@ -80,10 +80,10 @@ jobs:
         run: |
           set -euo pipefail
           aws amplifygen3 deploy --region "$REGION" --app blanket-run --env production --prebuilt ./dist
-      - name: Check the published login and dashboard routes
+      - name: Check the published app
         run: |
           set -euo pipefail
-          asset=$(grep -oE 'src="/assets/[^"]+\.js"' dist/index.html)
-          for path in login volunteer shelter provider location race; do
-            curl -fsSL --retry 3 "$SITE/$path" | grep -Fq "$asset"
-          done
+          # Hash routes (/#/login): the host only needs to serve / and the assets
+          asset=$(grep -oE 'src="/assets/[^"]+\.js"' dist/index.html | sed -E 's/src="([^"]+)"/\1/')
+          curl -fsSL --retry 3 "$SITE/" | grep -Fq "$asset"
+          curl -fsSL --retry 3 -o /dev/null "$SITE$asset"
