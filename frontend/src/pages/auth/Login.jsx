@@ -1,5 +1,6 @@
 import { useState } from "react";
-import { signIn, signUp, confirmSignUp, resetPassword, confirmResetPassword, signOut } from "aws-amplify/auth";
+import { useLocation, useNavigate } from "react-router-dom";
+import { signIn, signUp, confirmSignUp, resendSignUpCode, resetPassword, confirmResetPassword, signOut } from "aws-amplify/auth";
 import { useAuth } from "../../context/AuthContext.jsx";
 import { isDevAuth } from "../../auth/session.js";
 import Button from "../../components/ui/Button.jsx";
@@ -43,18 +44,62 @@ function DemoPicker() {
     );
 }
 
+// Remembers a sign-up waiting for its email code, so a reload goes back to the code screen
+const PENDING_KEY = "br-pending-signup";
+const getPending = () => sessionStorage.getItem(PENDING_KEY) || "";
+const setPending = (email) => (email ? sessionStorage.setItem(PENDING_KEY, email) : sessionStorage.removeItem(PENDING_KEY));
+
+const COGNITO_TEXT = {
+    CodeMismatchException: "That code is wrong. Check the latest email and try again.",
+    ExpiredCodeException: "That code has expired. Press \"Send a new code\".",
+    LimitExceededException: "Too many tries. Wait a few minutes, then try again.",
+    TooManyFailedAttemptsException: "Too many tries. Wait a few minutes, then try again.",
+    NotAuthorizedException: "Wrong email or password.",
+    UserNotFoundException: "No account with that email. Create one below.",
+    InvalidPasswordException: "Password needs at least 8 characters with upper and lower case letters and a number.",
+};
+const cognitoError = (err) => COGNITO_TEXT[err?.name] || err?.message || "Something went wrong. Try again.";
+
 function CognitoForm() {
     const { refresh } = useAuth();
-    const [mode, setMode] = useState("signIn");
-    const [form, setForm] = useState({ name: "", email: "", password: "", role: "volunteer", code: "" });
+    const navigate = useNavigate();
+    const { pathname } = useLocation();
+    const pending = getPending();
+    const [mode, setMode] = useState(pending ? "confirm" : pathname === "/register" ? "signUp" : "signIn");
+    const [form, setForm] = useState({ name: "", email: pending, password: "", role: "volunteer", code: "" });
     const [error, setError] = useState("");
+    const [note, setNote] = useState(pending ? `Finish signing up: enter the code we emailed to ${pending}.` : "");
     const [busy, setBusy] = useState(false);
     const set = (key) => (e) => setForm({ ...form, [key]: e.target ? e.target.value : e });
 
-    const switchMode = (next) => {
+    const switchMode = (next, message = "") => {
         setError("");
-        setForm(current => ({ ...current, password: "", code: "" }));
+        setNote(message);
+        setForm((current) => ({ ...current, password: next === "confirm" ? current.password : "", code: "" }));
         setMode(next);
+        if (next === "signUp") navigate("/register", { replace: true });
+        if (next === "signIn") navigate("/login", { replace: true });
+    };
+
+    // Unconfirmed account: send a fresh code and show the code screen
+    const startConfirm = async (email, message) => {
+        await resendSignUpCode({ username: email });
+        setPending(email);
+        switchMode("confirm", message);
+    };
+
+    const signInNow = async () => {
+        const { nextStep } = await signIn({ username: form.email, password: form.password });
+        if (nextStep?.signInStep === "CONFIRM_SIGN_UP") {
+            await startConfirm(form.email, `Your email isn't confirmed yet. We sent a new code to ${form.email}.`);
+            return;
+        }
+        setPending("");
+        if (!(await refresh())) {
+            await signOut();
+            switchMode("signIn");
+            setError("Could not load your account. Please try again.");
+        }
     };
 
     const submit = async (e) => {
@@ -64,41 +109,72 @@ function CognitoForm() {
         try {
             if (mode === "reset") {
                 await resetPassword({ username: form.email });
-                switchMode("newPassword");
-                return;
-            }
-            if (mode === "newPassword") {
+                switchMode("newPassword", `We emailed a code to ${form.email}.`);
+            } else if (mode === "newPassword") {
                 await confirmResetPassword({ username: form.email, confirmationCode: form.code, newPassword: form.password });
-                switchMode("signIn");
-                return;
-            }
-            if (mode === "signUp") {
-                await signUp({
-                    username: form.email,
-                    password: form.password,
-                    options: { userAttributes: { email: form.email, name: form.name, "custom:role": form.role } },
-                });
-                setMode("confirm");
-                return;
-            }
-            if (mode === "confirm") {
-                await confirmSignUp({ username: form.email, confirmationCode: form.code });
-            }
-            await signIn({ username: form.email, password: form.password });
-            if (!(await refresh())) {
-                await signOut();
-                switchMode("signIn");
-                setError("Could not load your account. Please try again.");
+                switchMode("signIn", "Password changed. Sign in with the new one.");
+            } else if (mode === "signUp") {
+                try {
+                    await signUp({
+                        username: form.email,
+                        password: form.password,
+                        options: { userAttributes: { email: form.email, name: form.name, "custom:role": form.role } },
+                    });
+                    setPending(form.email);
+                    switchMode("confirm", `We emailed a code to ${form.email}.`);
+                } catch (err) {
+                    if (err.name !== "UsernameExistsException") throw err;
+                    // Same email again: either a sign-up that never got its code, or a finished account
+                    try {
+                        await startConfirm(form.email, `You started signing up with ${form.email} before. We sent a new code.`);
+                    } catch {
+                        switchMode("signIn", "This email already has an account. Sign in instead.");
+                    }
+                }
+            } else if (mode === "confirm") {
+                await confirmSignUp({ username: form.email, confirmationCode: form.code.trim() });
+                setPending("");
+                if (form.password) await signInNow();
+                else switchMode("signIn", "Email confirmed. Sign in to continue.");
+            } else {
+                await signInNow();
             }
         } catch (err) {
-            setError(err.message || "Could not sign in");
+            if (err.name === "UserNotConfirmedException") {
+                await startConfirm(form.email, `Your email isn't confirmed yet. We sent a new code to ${form.email}.`).catch(() => {});
+            } else {
+                setError(cognitoError(err));
+                if (mode === "confirm") setForm((current) => ({ ...current, code: "" }));
+            }
         } finally {
             setBusy(false);
         }
     };
 
+    const resend = async () => {
+        setBusy(true);
+        setError("");
+        try {
+            await resendSignUpCode({ username: form.email });
+            setNote(`New code sent to ${form.email}. Only the newest code works.`);
+        } catch (err) {
+            setError(cognitoError(err));
+        } finally {
+            setBusy(false);
+        }
+    };
+
+    const differentEmail = () => {
+        setPending("");
+        setForm((current) => ({ ...current, email: "", password: "", code: "" }));
+        switchMode("signUp");
+    };
+
+    const submitText = { signUp: "Create account", confirm: "Confirm email", signIn: "Sign in", reset: "Email reset code", newPassword: "Reset password" }[mode];
+
     return (
         <form onSubmit={submit} className="mt-6 flex flex-col gap-4 rounded-xl bg-white p-5 ring-1 ring-line">
+            {note && <p className="text-sm text-muted">{note}</p>}
             {mode === "signUp" && (
                 <>
                     <Field label="Your name, or your shelter's">
@@ -110,34 +186,42 @@ function CognitoForm() {
                 </>
             )}
             {mode !== "confirm" && (
-                <>
-                    <Field label="Email">
-                        <input type="email" readOnly={mode === "newPassword"} className={inputClass} value={form.email} onChange={set("email")} autoComplete="email" required />
-                    </Field>
-                </>
+                <Field label="Email">
+                    <input type="email" readOnly={mode === "newPassword"} className={inputClass} value={form.email} onChange={set("email")} autoComplete="email" required />
+                </Field>
             )}
             {mode !== "confirm" && mode !== "reset" && (
-                    <Field label={mode === "newPassword" ? "New password" : "Password"}>
-                        <input
-                            type="password"
-                            className={inputClass}
-                            value={form.password}
-                            onChange={set("password")}
-                            autoComplete={mode === "signIn" ? "current-password" : "new-password"}
-                            minLength={8}
-                            required
-                        />
-                    </Field>
+                <Field label={mode === "newPassword" ? "New password" : "Password"}>
+                    <input
+                        type="password"
+                        className={inputClass}
+                        value={form.password}
+                        onChange={set("password")}
+                        autoComplete={mode === "signIn" ? "current-password" : "new-password"}
+                        minLength={8}
+                        required
+                    />
+                </Field>
             )}
             {(mode === "confirm" || mode === "newPassword") && (
                 <Field label={`Code we emailed to ${form.email}`}>
-                    <input className={inputClass} value={form.code} onChange={set("code")} inputMode="numeric" required />
+                    <input className={inputClass} value={form.code} onChange={set("code")} inputMode="numeric" autoComplete="one-time-code" required />
                 </Field>
             )}
-            {error && <p className="text-sm font-bold text-madder">{error}</p>}
+            {error && <p role="alert" className="text-sm font-bold text-madder">{error}</p>}
             <Button type="submit" busy={busy}>
-                {{ signUp: "Create account", confirm: "Confirm and sign in", signIn: "Sign in", reset: "Email reset code", newPassword: "Reset password" }[mode]}
+                {submitText}
             </Button>
+            {mode === "confirm" && (
+                <div className="flex flex-wrap justify-between gap-2 text-sm font-bold text-night">
+                    <button type="button" disabled={busy} onClick={resend} className="underline">
+                        Send a new code
+                    </button>
+                    <button type="button" disabled={busy} onClick={differentEmail} className="underline">
+                        Use a different email
+                    </button>
+                </div>
+            )}
             {mode === "signIn" && <button type="button" disabled={busy} onClick={() => switchMode("reset")}>Forgot password?</button>}
             {mode !== "confirm" && (
                 <button type="button" disabled={busy} onClick={() => switchMode(mode === "signIn" ? "signUp" : "signIn")} className="text-sm font-bold text-night underline">
@@ -162,7 +246,7 @@ export default function Login() {
                     <div className="flex-[5] bg-wool" />
                 </div>
                 <div className="mt-8 rounded-2xl bg-frost p-5 text-ink">
-                    <h2 className="text-2xl font-bold">Sign in</h2>
+                    <h2 className="text-2xl font-bold">Welcome</h2>
                     {isDevAuth() ? <DemoPicker /> : <CognitoForm />}
                 </div>
             </div>

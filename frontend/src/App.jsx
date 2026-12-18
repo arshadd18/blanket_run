@@ -1,4 +1,4 @@
-import { BrowserRouter, Routes, Route, Navigate, Outlet } from "react-router-dom";
+import { HashRouter, Routes, Route, Navigate, Outlet } from "react-router-dom";
 import { SocketProvider } from "./context/SocketContext.jsx";
 import { AuthProvider, useAuth } from "./context/AuthContext.jsx";
 import { ToastProvider } from "./context/ToastContext.jsx";
@@ -43,6 +43,7 @@ function AppRoutes() {
         <Routes>
             <Route element={<PublicRoute />}>
                 <Route path="/login" element={<Login />} />
+                <Route path="/register" element={<Login />} />
             </Route>
             <Route element={<PrivateRoute />}>
                 {Object.entries(dashboards).map(([role, Dashboard]) => (
@@ -62,11 +63,12 @@ export default function App() {
     return (
         <ToastProvider>
             <AuthProvider>
-                <BrowserRouter>
+                {/* Hash routes (/#/volunteer): the host only serves index.html, so reloading any page works */}
+                <HashRouter>
                     <Suspense fallback={<p className="p-8 text-muted">Loading…</p>}>
                         <AppRoutes />
                     </Suspense>
-                </BrowserRouter>
+                </HashRouter>
             </AuthProvider>
         </ToastProvider>
     );
