@@ -1,3 +1,4 @@
+import { tonightLow } from "./weather.service.js";
 import { URGENCY_RANK, ROLES, NEED_STATUS, CLAIM_STATUS } from "../constants.js";
 import { roadKm, etaMin, hasPoint, haversineKm, roadRoute, routeKey, cachedRoute } from "../utils/geo.js";
 import { Bundle } from "../models/bundle.model.js";
@@ -9,7 +10,7 @@ const ROUTE_LIMIT = 3;
 // Match: same itemKey, bundle has stock, need has room.
 // Rank: urgency -> oldest need -> donor-to-shelter km + volunteer-to-donor km.
 // Amount: min(bundle.available, need.qtyOpen)
-const buildSuggestions = async (needs, bundles, volunteerAt) => {
+const buildSuggestions = async (needs, bundles, volunteerAt, forecast) => {
     const bundlesByItem = new Map();
     for (const bundle of bundles) {
         if (bundle.available <= 0) continue;
@@ -37,16 +38,31 @@ const buildSuggestions = async (needs, bundles, volunteerAt) => {
         .filter(pair => pair.straightKm > 0)
         .sort((a, b) => a.straightKm - b.straightKm)
         .slice(0, ROUTE_LIMIT);
+    const lows = new Map();
+    const shelters = new Map(matches.map(({ need }) => [need.shelterId, need]));
+    const forecasts = Promise.all([...shelters].map(async ([id, need]) => {
+        if (!forecast) return;
+        try {
+            const low = await forecast(need);
+            if (Number.isFinite(low)) lows.set(id, low);
+        } catch {
+            // Weather is optional.
+        }
+    }));
     await Promise.all(nearest.map(async pair => {
         pair.route ??= await roadRoute(pair.bundle, pair.need, { cacheable: true });
     }));
+    await forecasts;
     const suggestions = matches.map(({ bundle, need, pair }) => {
         // The moving pickup leg stays local. ETA includes both legs via the donor.
         const toDonorKm = hasPoint(volunteerAt) ? roadKm(volunteerAt, bundle) : null;
+        const low = lows.get(need.shelterId);
         const pickupMinutes = toDonorKm === null ? 0 : etaMin(volunteerAt, bundle);
         return {
             bundle,
             need: need.toPublic(),
+            priorityRank: Math.max(0, URGENCY_RANK[need.urgency] - (low <= 10 ? 1 : 0)),
+            priorityReason: low === undefined ? need.urgency + " urgency reported by shelter" : `Falls to ${Math.round(low)}°C tonight`,
             maxQty: Math.min(bundle.available, need.qtyOpen),
             tripKm: +(pair.route?.km ?? roadKm(bundle, need)).toFixed(1),
             toDonorKm: toDonorKm === null ? null : +toDonorKm.toFixed(1),
@@ -56,7 +72,7 @@ const buildSuggestions = async (needs, bundles, volunteerAt) => {
 
     suggestions.sort(
         (a, b) =>
-            URGENCY_RANK[a.need.urgency] - URGENCY_RANK[b.need.urgency] ||
+            a.priorityRank - b.priorityRank ||
             a.need.createdAt.localeCompare(b.need.createdAt) ||
             a.tripKm + (a.toDonorKm ?? 0) - (b.tripKm + (b.toDonorKm ?? 0))
     );
@@ -71,7 +87,7 @@ const buildBoard = async (user, at = {}) => {
     return {
         needs: needs.map((need) => need.toPublic()),
         bundles,
-        suggestions: user.role === ROLES.VOLUNTEER ? await buildSuggestions(needs, bundles, hasPoint(at) ? at : null) : [],
+        suggestions: user.role === ROLES.VOLUNTEER ? await buildSuggestions(needs, bundles, hasPoint(at) ? at : null, process.env.ENABLE_WEATHER === "false" ? undefined : tonightLow) : [],
     };
 };
 

@@ -53,3 +53,19 @@ test("ranks by urgency, then need age, then distance", async () => {
         "old-low/far",
     ]);
 });
+
+test("Cold boosts one level without changing the reported urgency; a failed forecast leaves it alone", async () => {
+    const cold = await need("cold", 2, "LOW", "2026-01-01");
+    const normal = await need("normal", 2, "HIGH", "2026-01-02");
+    normal.shelterId = "other";
+    const stock = await bundle("stock", "blanket", 5, 23.18, 79.95);
+    const board = forecast => buildSuggestions([cold, normal], [stock], null, forecast);
+    const rows = await board(async n => n === cold ? 7 : 20);
+    assert.equal(rows[0].need.needId, "cold");
+    assert.equal(rows[0].need.urgency, "LOW");
+    assert.equal(rows[0].priorityRank, rows[1].priorityRank);
+    assert.equal(rows[0].priorityReason, "Falls to 7°C tonight");
+    const fallback = await board(async () => { throw new Error("offline"); });
+    assert.equal(fallback[0].need.needId, "normal");
+    assert.match(fallback[0].priorityReason, /HIGH/);
+});
