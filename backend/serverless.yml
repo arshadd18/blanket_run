@@ -96,6 +96,10 @@ functions:
       - httpApi:
           method: GET
           path: /health
+      # Browsers send the preflight before they send the Cognito token.
+      - httpApi:
+          method: OPTIONS
+          path: /api/v1/{proxy+}
       - httpApi:
           method: "*"
           path: /api/v1/{proxy+}

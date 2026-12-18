@@ -26,6 +26,36 @@ test("Lambda health works and dev headers alone cannot authenticate", async () =
     assert.equal((await invoke("/api/v1/me"))[0], 401);
 });
 
+test("Browser preflight succeeds without a token while GET /me stays protected", async () => {
+    const path = "/api/v1/me";
+    const res = await handler({
+        version: "2.0", rawPath: path, rawQueryString: "",
+        headers: {
+            origin: "https://blanket-run-lkhnqf.amplify.app",
+            "access-control-request-method": "GET",
+            "access-control-request-headers": "authorization",
+        },
+        requestContext: { http: { method: "OPTIONS", path, sourceIp: "127.0.0.1" } },
+        isBase64Encoded: false,
+    }, {});
+    assert.equal(res.statusCode, 204);
+    assert.match(res.headers["access-control-allow-headers"], /authorization/i);
+    assert.equal((await invoke(path))[0], 401);
+});
+
+for (const role of ["volunteer", "shelter", "provider"]) {
+    test(`GET /me returns the ${role} profile for the authenticated identity`, async t => {
+        const sub = "test-" + role;
+        t.mock.method(ddb, "send", async command => {
+            assert.equal(command.input.Key.userId, sub);
+            return { Item: { userId: sub, role } };
+        });
+        const [status, json] = await invoke("/api/v1/me", { sub, "cognito:groups": [role] });
+        assert.equal(status, 200);
+        assert.equal(json.data.role, role);
+    });
+}
+
 test("API Gateway identity determines the DynamoDB profile key", async t => {
     const db = t.mock.method(ddb, "send", async command => ({ Item: command.input.Key }));
     const [status, json] = await invoke("/api/v1/me", { sub: "real", "cognito:groups": "[volunteer]" });
