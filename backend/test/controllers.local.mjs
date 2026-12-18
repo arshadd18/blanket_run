@@ -76,6 +76,7 @@ test("Donation, matching, ledger, notifications and trip privacy", async () => {
     const trip = "/claims/" + claimId + "/track";
     for (const actor of [p, s, v]) assert.equal((await api(actor, "GET", trip)).live, true);
     await api("other:shelter", "GET", trip, undefined, 403);
+    await api("s:provider", "GET", trip, undefined, 403);
 });
 
 test("Missing profiles return 404 for both edits and location", async () => {

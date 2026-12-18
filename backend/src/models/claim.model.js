@@ -72,10 +72,6 @@ claimSchema.methods.isActive = function () {
     return ACTIVE_CLAIM_STATUSES.includes(this.status);
 };
 
-claimSchema.methods.involves = function (userId) {
-    return [this.volunteerId, this.shelterId, this.providerId].includes(userId);
-};
-
 claimSchema.statics.findStale = async function (now = Date.now()) {
     return this.find({ status: CLAIM_STATUS.CLAIMED, claimExpiresAt: { $lt: now } });
 };
