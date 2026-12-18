@@ -1,0 +1,26 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Transform: AWS::Serverless-2016-10-31
+Description: Blanket Run local demo only. Never deploy this development authentication configuration.
+Resources:
+  BlanketApi:
+    Type: AWS::Serverless::Function
+    Properties:
+      CodeUri: .
+      Handler: src/handler.handler
+      Runtime: nodejs22.x
+      Timeout: 30
+      MemorySize: 512
+      Environment:
+        Variables:
+          STAGE: local
+          TABLE_PREFIX: br-local
+          DDB_ENDPOINT: http://host.docker.internal:8000
+          MAIL_TRANSPORT: log
+          DEMO_MODE: "true"
+          CORS_ORIGIN: http://localhost:5173
+      Events:
+        Proxy:
+          Type: HttpApi
+          Properties:
+            Path: /{proxy+}
+            Method: ANY

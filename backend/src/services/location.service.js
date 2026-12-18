@@ -1,3 +1,4 @@
+import { canTrackTrip } from "../auth/tracking.js";
 import { apiError } from "../utils/apiError.js";
 import { haversineKm, roadKm, etaMin, hasPoint } from "../utils/geo.js";
 import { LIMITS, ROLES, CLAIM_STATUS } from "../constants.js";
@@ -26,12 +27,12 @@ const findNearby = async (point, km) => {
         .map((entry) => entry.volunteer);
 };
 
-const trackTrip = async (userId, claimId) => {
+const trackTrip = async (userId, claimId, role) => {
     const claim = await Claim.findById(claimId);
     if (!claim) {
         throw new apiError(404, "Claim not found", "NOT_FOUND");
     }
-    if (!claim.involves(userId)) {
+    if (!canTrackTrip(userId, role, claim)) {
         throw new apiError(403, "Not your trip", "FORBIDDEN");
     }
     if (claim.status !== CLAIM_STATUS.PICKED_UP) {

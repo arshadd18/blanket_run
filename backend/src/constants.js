@@ -1,6 +1,6 @@
 export const STAGE = process.env.STAGE || "dev";
 export const REGION = process.env.AWS_REGION || "ap-south-1";
-export const IS_LOCAL = process.env.IS_LOCAL === "true";
+export const IS_LOCAL = process.env.IS_LOCAL === "true" || process.env.AWS_SAM_LOCAL === "true";
 export const DEMO_MODE = process.env.DEMO_MODE === "true";
 export const DDB_ENDPOINT = process.env.DDB_ENDPOINT || undefined;
 export const CORS_ORIGIN = process.env.CORS_ORIGIN || "*";
