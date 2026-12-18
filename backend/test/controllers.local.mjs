@@ -5,7 +5,7 @@ import { CreateTableCommand, DeleteTableCommand } from "@aws-sdk/client-dynamodb
 
 // Never take the endpoint or table names from the developer's AWS environment.
 Object.assign(process.env, {
-    IS_LOCAL: "true", DDB_ENDPOINT: "http://127.0.0.1:18072",
+    IS_LOCAL: "true", ENABLE_WEATHER: "false", DDB_ENDPOINT: "http://127.0.0.1:18072",
     TABLE_PREFIX: "brtest-" + crypto.randomUUID(), MAIL_TRANSPORT: "log",
     WS_ENDPOINT: "", USER_POOL_ID: "", USER_POOL_CLIENT_ID: "",
 });

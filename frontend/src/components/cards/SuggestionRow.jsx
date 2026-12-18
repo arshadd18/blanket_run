@@ -25,6 +25,7 @@ export default function SuggestionRow({ suggestion, places, selected, onSelect, 
                     {toDonorKm !== null && `${toDonorKm} km to pickup, `}
                     {tripKm} km to the shelter, about {etaMin} min
                 </p>
+                {suggestion.priorityReason && <p className="text-sm text-muted">{suggestion.priorityReason}</p>}
             </button>
             <div className="mt-3 flex items-center gap-3">
                 <Stepper value={amount} onChange={setQty} min={1} max={maxQty} label="How many to take" />
