@@ -1,5 +1,4 @@
-# Test on every push and PR; deploy the backend on pushes to main.
-# Repo secrets needed: AWS_ACCESS_KEY_ID, AWS_SECRET_ACCESS_KEY (or switch to an OIDC role).
+# Test backend changes. Deploy main only when both AWS secrets are configured.
 # The frontend deploys itself: connect the repo to Amplify Hosting with app root "frontend".
 name: backend
 
@@ -8,7 +7,7 @@ on:
     branches: [main]
     paths: ["backend/**", ".github/workflows/**"]
   pull_request:
-    paths: ["backend/**"]
+    paths: ["backend/**", ".github/workflows/deploy.yml"]
 
 jobs:
   test:
@@ -21,9 +20,27 @@ jobs:
       - run: npm ci
       - run: npm test
 
-  deploy:
+  aws-config:
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     needs: test
+    runs-on: ubuntu-latest
+    permissions: {}
+    outputs:
+      configured: ${{ steps.check.outputs.configured }}
+    steps:
+      - name: Check AWS deployment configuration
+        id: check
+        env:
+          CONFIGURED: ${{ secrets.AWS_ACCESS_KEY_ID != '' && secrets.AWS_SECRET_ACCESS_KEY != '' }}
+        run: |
+          echo "configured=$CONFIGURED" >> "$GITHUB_OUTPUT"
+          if [[ "$CONFIGURED" != "true" ]]; then
+            echo "::notice::Skipping deployment because one or both AWS credentials are missing."
+          fi
+
+  deploy:
+    needs: aws-config
+    if: needs.aws-config.outputs.configured == 'true'
     runs-on: ubuntu-latest
     concurrency: deploy-dev
     defaults: { run: { working-directory: backend } }
