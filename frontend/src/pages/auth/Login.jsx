@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { useLocation, useNavigate } from "react-router-dom";
+import { Link, useLocation, useNavigate } from "react-router-dom";
 import { signIn, signUp, confirmSignUp, resendSignUpCode, resetPassword, confirmResetPassword, signOut } from "aws-amplify/auth";
 import { useAuth } from "../../context/AuthContext.jsx";
 import { isDevAuth } from "../../auth/session.js";
@@ -70,6 +70,7 @@ function CognitoForm() {
     const [error, setError] = useState("");
     const [note, setNote] = useState(pending ? `Finish signing up: enter the code we emailed to ${pending}.` : "");
     const [busy, setBusy] = useState(false);
+    const [showPassword, setShowPassword] = useState(false);
     const set = (key) => (e) => setForm({ ...form, [key]: e.target ? e.target.value : e });
 
     const switchMode = (next, message = "") => {
@@ -192,15 +193,20 @@ function CognitoForm() {
             )}
             {mode !== "confirm" && mode !== "reset" && (
                 <Field label={mode === "newPassword" ? "New password" : "Password"}>
-                    <input
-                        type="password"
-                        className={inputClass}
-                        value={form.password}
-                        onChange={set("password")}
-                        autoComplete={mode === "signIn" ? "current-password" : "new-password"}
-                        minLength={8}
-                        required
-                    />
+                    <span className="relative block">
+                        <input
+                            type={showPassword ? "text" : "password"}
+                            className={`${inputClass} w-full pr-20`}
+                            value={form.password}
+                            onChange={set("password")}
+                            autoComplete={mode === "signIn" ? "current-password" : "new-password"}
+                            minLength={8}
+                            required
+                        />
+                        <button type="button" onClick={() => setShowPassword((value) => !value)} className="absolute inset-y-0 right-3 text-sm font-bold text-night underline" aria-label={showPassword ? "Hide password" : "Show password"}>
+                            {showPassword ? "Hide" : "Show"}
+                        </button>
+                    </span>
                 </Field>
             )}
             {(mode === "confirm" || mode === "newPassword") && (
@@ -234,22 +240,29 @@ function CognitoForm() {
 
 export default function Login() {
     return (
-        <div className="min-h-dvh bg-night px-4 py-10 text-white">
-            <div className="mx-auto max-w-md">
-                <h1 className="text-5xl font-extrabold leading-none">Blanket Run</h1>
-                <p className="mt-3 text-lg text-white/80">Donated blankets and jackets, carried by volunteers to the shelters that need them tonight.</p>
-                <div className="mt-6 flex h-2 overflow-hidden rounded-sm" aria-hidden="true">
-                    <div className="flex-[5] bg-wool" />
-                    <div className="flex-1 bg-madder" />
-                    <div className="flex-[2] bg-sky" />
-                    <div className="flex-1 bg-madder" />
-                    <div className="flex-[5] bg-wool" />
+        <div className="grid min-h-dvh bg-frost lg:grid-cols-[1.05fr_.95fr]">
+            <aside className="relative flex min-h-[30vh] flex-col justify-between overflow-hidden bg-night px-6 py-7 text-white sm:px-10 lg:min-h-dvh lg:px-14 lg:py-12">
+                <Link to="/" className="relative z-10 flex items-center gap-3 font-display text-xl font-extrabold"><span className="grid h-10 w-10 place-items-center rounded-xl bg-wool text-night">BR</span>Blanket Run</Link>
+                <div className="relative z-10 my-10 max-w-xl lg:my-0">
+                    <p className="text-sm font-bold uppercase tracking-[.18em] text-wool">Warmth moves when we do</p>
+                    <h1 className="mt-4 font-display text-4xl font-extrabold leading-tight sm:text-5xl">A little help can make tonight warmer.</h1>
+                    <p className="mt-4 max-w-lg leading-relaxed text-white/70">Connect donated blankets and jackets with nearby shelters through local collection points and volunteers.</p>
+                    <div className="mt-7 hidden h-2 max-w-sm overflow-hidden rounded-full sm:flex" aria-hidden="true"><span className="flex-[5] bg-wool" /><span className="flex-1 bg-madder" /><span className="flex-[2] bg-sky" /><span className="flex-1 bg-madder" /><span className="flex-[5] bg-wool" /></div>
                 </div>
-                <div className="mt-8 rounded-2xl bg-frost p-5 text-ink">
-                    <h2 className="text-2xl font-bold">Welcome</h2>
-                    {isDevAuth() ? <DemoPicker /> : <CognitoForm />}
+                <p className="relative z-10 hidden text-sm text-white/50 lg:block">Neighbors helping neighbors stay warm.</p>
+                <div className="absolute -bottom-28 -right-24 h-80 w-80 rounded-full border-[40px] border-white/5" aria-hidden="true" />
+            </aside>
+            <main className="flex items-center justify-center px-4 py-10 sm:px-8 lg:px-12">
+                <div className="w-full max-w-md">
+                    <Link to="/" className="text-sm font-bold text-muted hover:text-night">← Back to home</Link>
+                    <section className="mt-5 rounded-2xl bg-white p-5 shadow-sm ring-1 ring-line sm:p-8">
+                        <p className="text-sm font-bold uppercase tracking-[.14em] text-wool-dark">Your community account</p>
+                        <h2 className="mt-2 font-display text-3xl font-extrabold text-night">Welcome</h2>
+                        <p className="mt-2 text-sm text-muted">Sign in or create an account to take part in a local handoff.</p>
+                        {isDevAuth() ? <DemoPicker /> : <CognitoForm />}
+                    </section>
                 </div>
-            </div>
+            </main>
         </div>
     );
 }

@@ -6,6 +6,7 @@ import { useLive } from "../../hooks/useLive.js";
 import { usePlaces } from "../../hooks/usePlaces.js";
 import { useToast } from "../../context/ToastContext.jsx";
 import { itemLabel, errorText } from "../../utils/format.js";
+import PageHeader from "../../components/ui/PageHeader.jsx";
 
 export default function ShelterHome() {
     const toast = useToast();
@@ -30,9 +31,10 @@ export default function ShelterHome() {
 
     return (
         <AppShell>
+            <PageHeader eyebrow="Shelter" title="Your requests" description="Post what your community needs. Nearby volunteers can claim a pickup, and you can follow each handoff here." />
             <div className="grid gap-8 md:grid-cols-[1fr_20rem]">
                 <section className="order-2 md:order-1">
-                    <h2 className="text-2xl font-bold">What you've asked for</h2>
+                    <h2 className="font-display text-xl font-bold text-night">Open requests</h2>
                     <p className="mt-1 text-sm text-muted">Read the handoff code to the volunteer when they arrive. That's how the delivery gets counted.</p>
                     <div className="mt-4 space-y-3">
                         {needs.loading && <p className="text-muted">Loading…</p>}
@@ -58,7 +60,8 @@ export default function ShelterHome() {
                 </section>
 
                 <section className="order-1 md:order-2">
-                    <h2 className="text-2xl font-bold">Ask for more</h2>
+                    <h2 className="font-display text-xl font-bold text-night">Post a request</h2>
+                    <p className="mt-1 text-sm leading-relaxed text-muted">Set the quantity and urgency. Your handoff code appears on each request.</p>
                     <div className="mt-4">
                         <ItemForm withUrgency submitText="Post need" onSubmit={post} />
                     </div>

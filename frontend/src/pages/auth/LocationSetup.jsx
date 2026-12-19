@@ -6,6 +6,7 @@ import Button from "../../components/ui/Button.jsx";
 import { useAuth } from "../../context/AuthContext.jsx";
 import { meService } from "../../services/index.js";
 import { errorText } from "../../utils/format.js";
+import PageHeader from "../../components/ui/PageHeader.jsx";
 
 export default function LocationSetup() {
     const { user, setUser, logout } = useAuth();
@@ -55,10 +56,9 @@ export default function LocationSetup() {
     }
 
     return (
-        <main className="mx-auto max-w-xl px-4 py-8">
-            <h1 className="text-3xl font-bold">Set your {user.role === "shelter" ? "shelter" : "collection point"} location</h1>
-            <p className="my-3">Choose the entrance volunteers should use. Other users can see this pin. Changes apply to new posts.</p>
-            <form onSubmit={save} className="grid gap-4 rounded-xl bg-white p-4">
+        <main className="mx-auto min-h-dvh max-w-3xl px-4 py-6 sm:px-6 sm:py-10">
+            <PageHeader eyebrow="One-time setup" title={`Set your ${user.role === "shelter" ? "shelter" : "collection point"} location`} description="Choose the entrance volunteers should use. The pin is shared with people coordinating pickups and applies to new posts." />
+            <form onSubmit={save} className="grid gap-4 rounded-2xl bg-white p-4 shadow-sm ring-1 ring-line sm:p-6">
                 {navigator.geolocation && <Button type="button" tone="quiet" disabled={!!busy} busy={busy === "gps"} onClick={locate}>Use current location</Button>}
                 <p>Tap the map or enter coordinates to place the pin.</p>
                 <PlacesMap fitKey={`${fitKey}-${valid}`} onPick={busy ? undefined : pick} points={valid ? [{ ...point, id: user.userId, kind: user.role, label: user.name }] : []} />

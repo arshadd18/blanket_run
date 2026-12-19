@@ -6,6 +6,8 @@ import { useLive } from "../../hooks/useLive.js";
 import { usePlaces } from "../../hooks/usePlaces.js";
 import { useToast } from "../../context/ToastContext.jsx";
 import { itemLabel, errorText } from "../../utils/format.js";
+import PageHeader from "../../components/ui/PageHeader.jsx";
+import { Link } from "react-router-dom";
 
 // Proves the hard part: every bundle's buckets still add up after all the races and changes
 function StockCheck() {
@@ -44,9 +46,10 @@ export default function ProviderHome() {
 
     return (
         <AppShell>
+            <PageHeader eyebrow="Collection point" title="Your donation stock" description="Log blankets and jackets as they arrive, then track what has been claimed, picked up, or delivered." action={<Link to="/location" className="inline-flex min-h-11 items-center justify-center rounded-lg bg-white px-4 text-sm font-bold text-night ring-1 ring-line hover:bg-frost">Edit location</Link>} />
             <div className="grid gap-8 md:grid-cols-[1fr_20rem]">
                 <section className="order-2 md:order-1">
-                    <h2 className="text-2xl font-bold">Your stock</h2>
+                    <h2 className="font-display text-xl font-bold text-night">Stock on your shelf</h2>
                     <div className="mt-4 space-y-3">
                         {bundles.loading && <p className="text-muted">Loading…</p>}
                         {bundles.error && <p role="alert" className="text-madder">{errorText(bundles.error)} <button className="underline" onClick={bundles.reload}>Retry</button></p>}
@@ -61,7 +64,8 @@ export default function ProviderHome() {
                 </section>
 
                 <section className="order-1 md:order-2">
-                    <h2 className="text-2xl font-bold">Log a donation</h2>
+                    <h2 className="font-display text-xl font-bold text-night">Add a donation</h2>
+                    <p className="mt-1 text-sm leading-relaxed text-muted">Record what is ready for pickup. Volunteers nearby will see new stock.</p>
                     <div className="mt-4">
                         <ItemForm submitText="Add to stock" onSubmit={add} />
                     </div>
