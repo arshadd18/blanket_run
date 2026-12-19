@@ -11,6 +11,7 @@ import { usePlaces, placeName } from "../../hooks/usePlaces.js";
 import { useMyLocation } from "../../hooks/useMyLocation.js";
 import { itemLabel, errorText } from "../../utils/format.js";
 import conf from "../../conf/conf.js";
+import PageHeader from "../../components/ui/PageHeader.jsx";
 
 const ACTIVE = ["CLAIMED", "PICKED_UP", "RETURNING"];
 const DONE_TEXT = { DELIVERED: "Delivered", CANCELLED: "Cancelled", EXPIRED: "Hold ran out", RETURNED: "Returned" };
@@ -72,9 +73,10 @@ export default function VolunteerHome() {
 
     return (
         <AppShell>
+            <PageHeader eyebrow="Volunteer" title="Find a nearby pickup" description="Choose a request, collect the items, and confirm delivery with the shelter's handoff code." />
             {active.length > 0 && (
                 <section className="mb-8">
-                    <h2 className="text-2xl font-bold">Your trips</h2>
+                    <h2 className="font-display text-xl font-bold text-night">Your active trips</h2>
                     <div className="mt-3 grid gap-3 md:grid-cols-2">
                         {active.map((c) => (
                             <TripCard key={c.claimId} claim={c} item={itemFor(c)} places={places} needsById={needsById} onChange={refreshAll} />
@@ -85,16 +87,18 @@ export default function VolunteerHome() {
 
             <section>
                 <div className="flex flex-wrap items-baseline justify-between gap-2">
-                    <h2 className="text-2xl font-bold">Pickups near you</h2>
+                    <h2 className="font-display text-xl font-bold text-night">Available nearby</h2>
                     <p className="text-sm text-muted">
                         {status === "on" ? "Using your live location" : position ? "Using your last saved location" : "Turn on location to sort by distance"}
                     </p>
                 </div>
 
-                <div className="mt-3 grid gap-4 md:grid-cols-[1fr_1.1fr]">
-                    <div className="md:sticky md:top-4 md:self-start">
-                        <PlacesMap points={points} route={route} className="h-56 md:h-[28rem]" />
-                        <p className="mt-2 flex gap-4 text-xs text-muted">
+                <div className="mt-4 grid items-start gap-5 lg:grid-cols-[minmax(0,1.05fr)_minmax(24rem,.95fr)] lg:gap-6">
+                    <div className="lg:sticky lg:top-4">
+                        <div className="overflow-hidden rounded-2xl bg-white p-2 shadow-sm ring-1 ring-line">
+                            <PlacesMap points={points} route={route} className="h-64 sm:h-80 lg:h-[min(68vh,42rem)]" />
+                        </div>
+                        <p className="mt-3 flex flex-wrap gap-x-4 gap-y-2 px-1 text-xs font-medium text-muted">
                             <span><span className="mr-1 inline-block h-2.5 w-2.5 rounded-full bg-wool-dark" />Collection point</span>
                             <span><span className="mr-1 inline-block h-2.5 w-2.5 rounded-full bg-madder" />Shelter</span>
                             {position && <span><span className="mr-1 inline-block h-2.5 w-2.5 rounded-full bg-night" />You</span>}
@@ -110,7 +114,7 @@ export default function VolunteerHome() {
                             </p>
                         )}
                         {suggestions.length > 0 && (
-                            <ul className="divide-y divide-line overflow-hidden rounded-xl bg-white ring-1 ring-line">
+                            <ul className="space-y-3 lg:max-h-[min(68vh,42rem)] lg:overflow-y-auto lg:overscroll-contain lg:pr-1">
                                 {suggestions.map((s, i) => (
                                     <SuggestionRow
                                         key={`${s.bundle.bundleId}-${s.need.needId}-${s.maxQty}`}

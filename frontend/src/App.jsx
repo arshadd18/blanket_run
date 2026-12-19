@@ -3,6 +3,8 @@ import { SocketProvider } from "./context/SocketContext.jsx";
 import { AuthProvider, useAuth } from "./context/AuthContext.jsx";
 import { ToastProvider } from "./context/ToastContext.jsx";
 import Login from "./pages/auth/Login.jsx";
+import Landing from "./pages/Landing.jsx";
+import { OnboardingProvider } from "./context/OnboardingContext.jsx";
 import { lazy, Suspense } from "react";
 import conf from "./conf/conf.js";
 
@@ -41,6 +43,7 @@ function AppRoutes() {
 
     return (
         <Routes>
+            <Route path="/" element={user ? <Navigate to={`/${user.role}`} replace /> : <Landing />} />
             <Route element={<PublicRoute />}>
                 <Route path="/login" element={<Login />} />
                 <Route path="/register" element={<Login />} />
@@ -65,9 +68,11 @@ export default function App() {
             <AuthProvider>
                 {/* Hash routes (/#/volunteer): the host only serves index.html, so reloading any page works */}
                 <HashRouter>
+                    <OnboardingProvider>
                     <Suspense fallback={<p className="p-8 text-muted">Loading…</p>}>
                         <AppRoutes />
                     </Suspense>
+                    </OnboardingProvider>
                 </HashRouter>
             </AuthProvider>
         </ToastProvider>
